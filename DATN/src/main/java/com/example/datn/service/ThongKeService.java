@@ -39,10 +39,10 @@ public class ThongKeService {
 
     @Transactional(readOnly = true)
     public ThongKeDashboardResponse getThongKe(
-            String boLocThoiGian,      // ALL | HOM_NAY | TUAN_NAY | THANG_NAY | THANG_TRUOC | NAM_NAY | TUY_CHON
+            String boLocThoiGian,      // Dashboard hiện dùng: ALL | HOM_NAY | TUAN_NAY
             LocalDate tuNgay,
             LocalDate denNgay,
-            String thongKeTheo,        // NGAY | THANG | NAM
+            String thongKeTheo,        // Dashboard hiện cố định NGAY
             String tuKhoaSanPham,      // Tìm theo mã áo hoặc tên sản phẩm
             Integer idChatLieu,        // Lọc theo chất liệu
             String loaiSapXepSanPham   // BAN_CHAY | DOANH_THU_CAO | TON_KHO_THAP | TON_KHO_CAO
@@ -88,16 +88,37 @@ public class ThongKeService {
         LocalDateTime startDt = (start != null) ? start.atStartOfDay() : null;
         LocalDateTime endDt = (end != null) ? end.plusDays(1).atStartOfDay() : null;
 
-        // 2. Lấy toàn bộ hóa đơn và lọc theo khoảng thời gian
-        List<HoaDon> allOrders = hoaDonRepository.findAll();
-        List<HoaDon> periodOrders = allOrders.stream()
+        // 2. Lấy hóa đơn trong kỳ.
+        // Phiếu POS đang giữ hàng không phải giao dịch đã bán nên loại khỏi thống kê.
+        // Đơn hủy thông thường và đơn đã hoàn tiền không được cộng vào doanh thu/KPI bán hàng.
+        // Riêng đơn giao thất bại có ghi chú "Giao hàng thất bại - hoàn tồn kho"
+        // được thống kê riêng ở KPI "Đơn hoàn trả".
+        List<HoaDon> allOrders = hoaDonRepository.findAll().stream()
+                .filter(h -> !isPosHoldDraft(h))
+                .toList();
+        List<HoaDon> sourceOrders = allOrders.stream()
                 .filter(h -> h.getNgayTao() != null)
                 .filter(h -> startDt == null || !h.getNgayTao().isBefore(startDt))
                 .filter(h -> endDt == null || h.getNgayTao().isBefore(endDt))
                 .toList();
 
-        // 3. Lấy chi tiết hóa đơn của các đơn trong kỳ (dùng hàm findByOrderIds có sẵn)
-        List<Integer> orderIds = periodOrders.stream().map(HoaDon::getId).toList();
+        List<HoaDon> returnedOrders = sourceOrders.stream()
+                .filter(this::isReturnedOrder)
+                .toList();
+
+        List<HoaDon> periodOrders = sourceOrders.stream()
+                .filter(h -> !TT_DA_HUY.equals(h.getTrangThai()))
+                .filter(h -> !TTTT_HOAN_TIEN.equals(h.getTrangThaiThanhToan()))
+                .toList();
+
+        // Lấy chi tiết cả đơn bán hợp lệ và đơn hoàn trả để bộ lọc sản phẩm
+        // có thể áp dụng nhất quán cho KPI đơn hoàn trả.
+        List<HoaDon> ordersForDetails = new ArrayList<>(periodOrders);
+        ordersForDetails.addAll(returnedOrders);
+        List<Integer> orderIds = ordersForDetails.stream()
+                .map(HoaDon::getId)
+                .distinct()
+                .toList();
         List<HoaDonChiTiet> allDetailsInPeriod = orderIds.isEmpty()
                 ? List.of()
                 : hoaDonChiTietRepository.findByOrderIds(orderIds);
@@ -125,14 +146,16 @@ public class ThongKeService {
         List<HoaDon> effectiveOrders = hasProductFilter
                 ? periodOrders.stream().filter(h -> detailsByOrderId.containsKey(h.getId())).toList()
                 : periodOrders;
+        List<HoaDon> effectiveReturnedOrders = hasProductFilter
+                ? returnedOrders.stream().filter(h -> detailsByOrderId.containsKey(h.getId())).toList()
+                : returnedOrders;
 
-        // 4. Tính 6 chỉ số KPI (Video [18:17 - 18:25])
+        // 4. Tính KPI bán hàng và số đơn hoàn trả riêng biệt.
         BigDecimal tongDoanhThu = BigDecimal.ZERO;
         BigDecimal loiNhuanBanHang = BigDecimal.ZERO;
         long tongSoDonHang = effectiveOrders.size();
         long soDonHoanThanh = 0;
-        long soDonHuyHoan = 0;
-        BigDecimal tienDonHuyHoan = BigDecimal.ZERO;
+        long soDonHoanTra = effectiveReturnedOrders.size();
         long tongSanPhamDaBan = 0;
 
         for (HoaDon h : effectiveOrders) {
@@ -153,9 +176,6 @@ public class ThongKeService {
                 }
 
                 tongSanPhamDaBan += items.stream().mapToLong(HoaDonChiTiet::getSoLuong).sum();
-            } else if (TT_DA_HUY.equals(h.getTrangThai()) || TTTT_HOAN_TIEN.equals(h.getTrangThaiThanhToan())) {
-                soDonHuyHoan++;
-                tienDonHuyHoan = tienDonHuyHoan.add(h.getTongTien());
             }
         }
 
@@ -166,7 +186,7 @@ public class ThongKeService {
         // Thống kê nhanh hôm nay cho nhân viên (Video [37:18])
         LocalDateTime startToday = today.atStartOfDay();
         LocalDateTime endToday = today.plusDays(1).atStartOfDay();
-        BigDecimal doanhThuHomNay = allOrders.stream()
+        BigDecimal doanhThuHomNay = periodIndependentValidOrders(allOrders).stream()
                 .filter(h -> TT_HOAN_THANH.equals(h.getTrangThai())
                         && h.getNgayTao() != null
                         && !h.getNgayTao().isBefore(startToday)
@@ -174,7 +194,7 @@ public class ThongKeService {
                 .map(HoaDon::getTongTien)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        long soDonChoXuLy = allOrders.stream()
+        long soDonChoXuLy = periodIndependentValidOrders(allOrders).stream()
                 .filter(h -> TT_CHO_XAC_NHAN.equals(h.getTrangThai()))
                 .count();
 
@@ -183,8 +203,7 @@ public class ThongKeService {
                 loiNhuanBanHang,
                 tongSoDonHang,
                 soDonHoanThanh,
-                soDonHuyHoan,
-                tienDonHuyHoan,
+                soDonHoanTra,
                 giaTriTrungBinhDon,
                 tongSanPhamDaBan,
                 doanhThuHomNay,
@@ -194,9 +213,9 @@ public class ThongKeService {
         // 5. Xây dựng dữ liệu Biểu đồ theo NGAY | THANG | NAM
         List<ThongKeBieuDoPoint> bieuDo = buildChartSeries(effectiveOrders, detailsByOrderId, thongKeTheo, hasProductFilter);
 
-        // 6. Đếm số đơn theo 5 trạng thái cho khung bên phải của Dashboard.jsx
+        // 6. Đếm các trạng thái đơn bán; không đưa đơn hủy vào biểu đồ trạng thái bán hàng.
         Map<String, Long> trangThaiDonHang = new LinkedHashMap<>();
-        for (String st : List.of(TT_CHO_XAC_NHAN, TT_DA_XAC_NHAN, TT_DANG_GIAO, TT_HOAN_THANH, TT_DA_HUY)) {
+        for (String st : List.of(TT_CHO_XAC_NHAN, TT_DA_XAC_NHAN, TT_DANG_GIAO, TT_HOAN_THANH)) {
             long count = effectiveOrders.stream().filter(h -> st.equals(h.getTrangThai())).count();
             trangThaiDonHang.put(st, count);
         }
@@ -210,6 +229,39 @@ public class ThongKeService {
                 .toList();
 
         return new ThongKeDashboardResponse(kpi, bieuDo, sanPhamList, trangThaiDonHang, dsChatLieu);
+    }
+
+    /**
+     * Nhận diện phiếu POS đang giữ hàng nhưng chưa thanh toán.
+     * Các phiếu này không phải đơn bán và không được tính vào KPI.
+     */
+    private boolean isPosHoldDraft(HoaDon h) {
+        return "Tại quầy".equals(h.getHinhThucMuaHang())
+                && h.getMaHoaDon() != null
+                && h.getMaHoaDon().startsWith("POS")
+                && !TT_HOAN_THANH.equals(h.getTrangThai());
+    }
+
+    /**
+     * Trong mô hình hiện tại đơn giao thất bại vẫn có trạng thái "Đã hủy".
+     * Phân biệt đơn hoàn trả bằng nội dung lịch sử do HoaDonAdminService ghi lại.
+     */
+    private boolean isReturnedOrder(HoaDon h) {
+        if (!TT_DA_HUY.equals(h.getTrangThai()) || h.getGhiChu() == null) {
+            return false;
+        }
+        String history = h.getGhiChu().toLowerCase(Locale.ROOT);
+        return history.contains("giao hàng thất bại")
+                || history.contains("giao thất bại");
+    }
+
+    /** Lọc các đơn hợp lệ dùng cho widget nhanh hôm nay và số đơn chờ xử lý. */
+    private List<HoaDon> periodIndependentValidOrders(List<HoaDon> orders) {
+        return orders.stream()
+                .filter(h -> !isPosHoldDraft(h))
+                .filter(h -> !TT_DA_HUY.equals(h.getTrangThai()))
+                .filter(h -> !TTTT_HOAN_TIEN.equals(h.getTrangThaiThanhToan()))
+                .toList();
     }
 
     private List<ThongKeBieuDoPoint> buildChartSeries(

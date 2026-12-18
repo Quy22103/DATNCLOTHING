@@ -11,6 +11,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
@@ -23,18 +26,15 @@ public class DanhMucAdminService {
     }
 
     @Transactional
-    public DanhMucAdminResponse create(DanhMucRequest input) {
+    public synchronized DanhMucAdminResponse create(DanhMucRequest input) {
         validate(input);
-        String ma = input.maDanhMuc().trim();
         String ten = input.tenDanhMuc().trim();
-        if (repository.existsByMaDanhMucIgnoreCase(ma)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Mã danh mục đã tồn tại");
-        }
         if (repository.existsByTenDanhMucIgnoreCase(ten)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Tên danh mục đã tồn tại");
         }
 
         DanhMuc item = new DanhMuc();
+        item.setMaDanhMuc(nextCode());
         apply(item, input);
         return toResponse(repository.save(item));
     }
@@ -44,11 +44,7 @@ public class DanhMucAdminService {
         validate(input);
         DanhMuc item = repository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy danh mục"));
-        String ma = input.maDanhMuc().trim();
         String ten = input.tenDanhMuc().trim();
-        if (repository.existsByMaDanhMucIgnoreCaseAndIdNot(ma, id)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Mã danh mục đã tồn tại");
-        }
         if (repository.existsByTenDanhMucIgnoreCaseAndIdNot(ten, id)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Tên danh mục đã tồn tại");
         }
@@ -58,12 +54,8 @@ public class DanhMucAdminService {
     }
 
     private void validate(DanhMucRequest input) {
-        if (input == null || input.maDanhMuc() == null || input.maDanhMuc().isBlank()
-                || input.tenDanhMuc() == null || input.tenDanhMuc().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mã và tên danh mục không được để trống");
-        }
-        if (input.maDanhMuc().trim().length() > 20) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mã danh mục không được vượt quá 20 ký tự");
+        if (input == null || input.tenDanhMuc() == null || input.tenDanhMuc().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tên danh mục không được để trống");
         }
         if (input.tenDanhMuc().trim().length() > 100) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tên danh mục không được vượt quá 100 ký tự");
@@ -74,10 +66,29 @@ public class DanhMucAdminService {
     }
 
     private void apply(DanhMuc item, DanhMucRequest input) {
-        item.setMaDanhMuc(input.maDanhMuc().trim());
         item.setTenDanhMuc(input.tenDanhMuc().trim());
         item.setMoTa(input.moTa() == null ? null : input.moTa().trim());
         item.setTrangThai(input.trangThai() == null ? true : input.trangThai());
+    }
+
+    /** Sinh mã danh mục tự động theo số lớn nhất hiện có: DM01, DM02, ... */
+    private String nextCode() {
+        Pattern pattern = Pattern.compile("^DM(\\d+)$", Pattern.CASE_INSENSITIVE);
+        int max = repository.findAll().stream()
+                .map(DanhMuc::getMaDanhMuc)
+                .filter(java.util.Objects::nonNull)
+                .mapToInt(code -> {
+                    Matcher matcher = pattern.matcher(code.trim());
+                    return matcher.matches() ? Integer.parseInt(matcher.group(1)) : 0;
+                })
+                .max().orElse(0);
+
+        int next = max + 1;
+        String candidate;
+        do {
+            candidate = String.format(Locale.ROOT, "DM%02d", next++);
+        } while (repository.existsByMaDanhMucIgnoreCase(candidate));
+        return candidate;
     }
 
     private DanhMucAdminResponse toResponse(DanhMuc item) {

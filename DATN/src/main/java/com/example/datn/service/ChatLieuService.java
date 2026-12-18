@@ -10,6 +10,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
@@ -22,12 +25,10 @@ public class ChatLieuService {
     }
 
     @Transactional
-    public ChatLieuResponse create(ChatLieuRequest input) {
+    public synchronized ChatLieuResponse create(ChatLieuRequest input) {
         validate(input);
-        if (repository.existsByMaChatLieuIgnoreCase(input.maChatLieu().trim())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Mã chất liệu đã tồn tại");
-        }
         ChatLieu item = new ChatLieu();
+        item.setMaChatLieu(nextCode());
         apply(item, input);
         return toResponse(repository.save(item));
     }
@@ -37,22 +38,36 @@ public class ChatLieuService {
         validate(input);
         ChatLieu item = repository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy chất liệu"));
-        if (repository.existsByMaChatLieuIgnoreCaseAndIdNot(input.maChatLieu().trim(), id)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Mã chất liệu đã tồn tại");
-        }
         apply(item, input);
         return toResponse(repository.save(item));
     }
 
     private void validate(ChatLieuRequest input) {
-        if (input == null || input.maChatLieu() == null || input.maChatLieu().isBlank()
-                || input.tenChatLieu() == null || input.tenChatLieu().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mã và tên chất liệu không được trống");
+        if (input == null || input.tenChatLieu() == null || input.tenChatLieu().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tên chất liệu không được để trống");
         }
     }
 
+    /** Sinh mã ChatLieu tự động theo số lớn nhất hiện có: CL01, CL02, ... */
+    private String nextCode() {
+        Pattern pattern = Pattern.compile("^CL(\\d+)$", Pattern.CASE_INSENSITIVE);
+        int max = repository.findAll().stream()
+                .map(ChatLieu::getMaChatLieu)
+                .filter(java.util.Objects::nonNull)
+                .mapToInt(code -> {
+                    Matcher matcher = pattern.matcher(code.trim());
+                    return matcher.matches() ? Integer.parseInt(matcher.group(1)) : 0;
+                })
+                .max().orElse(0);
+        int next = max + 1;
+        String candidate;
+        do {
+            candidate = String.format(Locale.ROOT, "CL%02d", next++);
+        } while (repository.existsByMaChatLieuIgnoreCase(candidate));
+        return candidate;
+    }
+
     private void apply(ChatLieu item, ChatLieuRequest input) {
-        item.setMaChatLieu(input.maChatLieu().trim());
         item.setTenChatLieu(input.tenChatLieu().trim());
         item.setMoTa(input.moTa());
         item.setTrangThai(input.trangThai() == null ? true : input.trangThai());

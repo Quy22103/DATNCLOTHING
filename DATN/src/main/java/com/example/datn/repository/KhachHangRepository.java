@@ -36,6 +36,9 @@ public interface KhachHangRepository extends JpaRepository<KhachHang, Integer> {
                    coalesce(sum(case when trang_thai = :done then tong_tien else 0 end), 0) as tongChiTieu
             from Hoa_don
             where id_khach_hang is not null
+              and not (hinh_thuc_mua_hang = N'Tại quầy'
+                       and ma_hoa_don like 'POS%'
+                       and trang_thai <> N'Đã hoàn thành')
             group by id_khach_hang
             """, nativeQuery = true)
     List<ThongKe> thongKe(@Param("done") String done);
@@ -45,6 +48,9 @@ public interface KhachHangRepository extends JpaRepository<KhachHang, Integer> {
                    tong_tien as tongTien, trang_thai as trangThai
             from Hoa_don
             where id_khach_hang = :id
+              and not (hinh_thuc_mua_hang = N'Tại quầy'
+                       and ma_hoa_don like 'POS%'
+                       and trang_thai <> N'Đã hoàn thành')
             order by ngay_tao desc, id desc
             """, nativeQuery = true)
     List<DonGanDay> donGanDay(@Param("id") Integer id);

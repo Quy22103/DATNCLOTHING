@@ -1,10 +1,11 @@
-
 package com.example.datn.repository;
 
+import jakarta.persistence.LockModeType;
 import com.example.datn.entity.HoaDon;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -33,6 +34,20 @@ public interface HoaDonRepository extends JpaRepository<HoaDon, Integer> {
             String maHoaDon,
             Integer idKhachHang
     );
+
+
+    // Khóa dòng hóa đơn trong giao dịch ghi để tuần tự hóa thanh toán và hoàn kho.
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT h FROM HoaDon h WHERE h.id = :id")
+    Optional<HoaDon> findByIdForUpdate(@Param("id") Integer id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT h FROM HoaDon h WHERE h.maHoaDon = :ma")
+    Optional<HoaDon> findByMaForUpdate(@Param("ma") String ma);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT h FROM HoaDon h WHERE h.maHoaDon = :ma AND h.khachHang.id = :idKh")
+    Optional<HoaDon> findByMaAndKhachForUpdate(@Param("ma") String ma, @Param("idKh") Integer idKh);
 
 
     // =====================================================
@@ -161,7 +176,7 @@ public interface HoaDonRepository extends JpaRepository<HoaDon, Integer> {
         WHERE h.phuongThucThanhToan = :pt
           AND h.trangThaiThanhToan = :tt
           AND h.trangThai = :trangThai
-          AND h.ngayTao < :han
+          AND h.ngayTao <= :han
     """)
     List<Integer> findQuaHan(
             @Param("pt") String phuongThuc,

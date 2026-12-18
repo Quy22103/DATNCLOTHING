@@ -17,6 +17,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import com.example.datn.config.PaymentConfig;
+import com.example.datn.config.VnPayConfig;
 
 @Service
 @RequiredArgsConstructor
@@ -32,6 +33,7 @@ public class DonHangService {
     private final DiaChiRepository diaChiRepo;
     private final GioHangChiTietRepository ghRepo;
     private final PaymentConfig paymentCfg;
+    private final VnPayConfig vnPayCfg;
     private final ShippingService shippingService;
 
 
@@ -50,8 +52,12 @@ public class DonHangService {
     @Transactional
     public DatHangResponse dat(Integer idKhach, DatHangRequest r) {
         boolean qr = "QR".equals(r.phuongThuc());
+        boolean vnpay = "VNPAY".equals(r.phuongThuc());
         if (qr && !paymentCfg.daCauHinh()) {
             throw new RuntimeException("Cửa hàng chưa bật thanh toán QR, vui lòng chọn thanh toán khi nhận hàng");
+        }
+        if (vnpay && !vnPayCfg.daCauHinh()) {
+            throw new RuntimeException("Cửa hàng chưa bật thanh toán VNPay, vui lòng chọn phương thức khác");
         }
 
         KhachHang kh = khRepo.findById(idKhach)
@@ -78,9 +84,9 @@ public class DonHangService {
         hd.setSdtNguoiNhan(r.sdtNguoiNhan().replaceAll("\\s+", ""));
         hd.setDiaChiGiaoHang(Stream.of(r.duong(), r.xaPhuong(), r.quanHuyen(), r.tinhThanhPho())
                 .filter(x -> x != null && !x.isBlank()).map(String::trim).collect(Collectors.joining(", ")));
-        hd.setPhuongThucThanhToan(qr ? ThanhToanService.QR : COD);
-        hd.setPhuongThucThanhToanOnline(qr ? "VietQR" : null);
-        hd.setTrangThaiThanhToan(qr ? ThanhToanService.CHO_THANH_TOAN : "Chưa thanh toán");
+        hd.setPhuongThucThanhToan(qr ? ThanhToanService.QR : vnpay ? ThanhToanService.VNPAY : COD);
+        hd.setPhuongThucThanhToanOnline(qr ? "VietQR" : vnpay ? "VNPay" : null);
+        hd.setTrangThaiThanhToan(qr || vnpay ? ThanhToanService.CHO_THANH_TOAN : "Chưa thanh toán");
         hd.setTienTruocGiam(t.truoc());
         hd.setTienGiamGia(t.giam());
         hd.setPhiGiaoHang(t.ship());

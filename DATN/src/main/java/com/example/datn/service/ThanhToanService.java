@@ -26,6 +26,7 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class ThanhToanService {
     public static final String QR = "Chuyển khoản QR";
+    public static final String VNPAY = "Thanh toán VNPay";
     public static final String CHO_THANH_TOAN = "Chờ thanh toán";
     public static final String DA_THANH_TOAN = "Đã thanh toán";
     public static final String CAN_HOAN_TIEN = "Cần hoàn tiền";
@@ -137,10 +138,11 @@ public class ThanhToanService {
     @Scheduled(fixedDelay = 60_000, initialDelay = 30_000)
     public void huyDonQuaHan() {
         LocalDateTime han = LocalDateTime.now().minusMinutes(cfg.getExpireMinutes());
-        List<Integer> ids = hdRepo.findQuaHan(QR, CHO_THANH_TOAN, CHO_XAC_NHAN, han);
+        List<Integer> ids = new java.util.ArrayList<>(hdRepo.findQuaHan(QR, CHO_THANH_TOAN, CHO_XAC_NHAN, han));
+        ids.addAll(hdRepo.findQuaHan(VNPAY, CHO_THANH_TOAN, CHO_XAC_NHAN, han));
         for (Integer id : ids) {
             try {
-                if (donHangKhach.huyQuaHan(id)) log.info("Đã hủy đơn QR quá hạn thanh toán, id={}", id);
+                if (donHangKhach.huyQuaHan(id, han)) log.info("Đã hủy đơn QR quá hạn thanh toán, id={}", id);
             } catch (RuntimeException e) {
                 log.warn("Không hủy được đơn quá hạn id={}: {}", id, e.getMessage());
             }

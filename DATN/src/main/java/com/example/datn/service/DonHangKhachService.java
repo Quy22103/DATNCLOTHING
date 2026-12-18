@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -85,20 +86,55 @@ public class DonHangKhachService {
 
     @Transactional
     public void huy(Integer idKh, String ma) {
-        huyDon(timDon(idKh, ma), GHI_CHU_HUY);
+        HoaDon h = hdRepo.findByMaAndKhachForUpdate(ma, idKh)
+                .orElseThrow(() -> new RuntimeException("Không tìm thấy đơn hàng"));
+        huyDon(h, GHI_CHU_HUY);
     }
 
     // Tự động hủy đơn QR chưa thanh toán sau thời hạn. Trả về false nếu đơn đã được xử lý trước đó.
     @Transactional
-    public boolean huyQuaHan(Integer idDon) {
-        HoaDon h = hdRepo.findById(idDon).orElse(null);
-        if (h == null) return false;
-        try {
-            huyDon(h, GHI_CHU_QUA_HAN);
-            return true;
-        } catch (RuntimeException e) {
-            return false;
+    public boolean huyQuaHan(Integer idDon, LocalDateTime han) {
+        HoaDon h = hdRepo.findByIdForUpdate(idDon).orElse(null);
+        // Kiểm tra lại sau khi đã khóa: webhook có thể vừa xác nhận thanh toán.
+        if (h == null || !ThanhToanService.QR.equals(h.getPhuongThucThanhToan())
+                || !ThanhToanService.CHO_THANH_TOAN.equals(h.getTrangThaiThanhToan())
+                || !CHO_XAC_NHAN.equals(h.getTrangThai())
+                || h.getNgayTao() == null || h.getNgayTao().isAfter(han)) return false;
+        // Không nuốt lỗi: hủy đơn, hoàn kho và voucher phải rollback cùng nhau nếu thất bại.
+        huyDon(h, GHI_CHU_QUA_HAN);
+        return true;
+    }
+
+    // Nhân viên hủy đơn: hoàn kho đúng 1 lần, dùng cho đơn "Chờ xác nhận" và "Đã xác nhận"
+    @Transactional
+    public void huyBoiNhanVien(Integer idDon, String lyDo) {
+        HoaDon h = hdRepo.findByIdForUpdate(idDon).orElseThrow(() -> new RuntimeException("Không tìm thấy đơn hàng"));
+
+        // Đọc hết dữ liệu cần dùng TRƯỚC khi chạy lệnh cập nhật (lệnh đó làm sạch bộ nhớ đệm của Hibernate)
+        Integer idMa = h.getGiamGia() == null ? null : h.getGiamGia().getId();
+        List<int[]> hoan = ctRepo.findByOrderIds(List.of(idDon)).stream()
+                .map(c -> new int[]{c.getSanPhamChiTiet().getId(), c.getSoLuong()})
+                .sorted(Comparator.comparingInt(a -> a[0]))        // thứ tự mã tăng dần, tránh khóa chéo
+                .toList();
+        String trangThaiHienTai = h.getTrangThai();
+
+        int n = hdRepo.doiTrangThai(idDon, CHO_XAC_NHAN, DA_HUY);
+        if (n == 0) n = hdRepo.doiTrangThai(idDon, "Đã xác nhận", DA_HUY);
+        if (n == 0) {
+            throw new RuntimeException("Đơn hàng đang ở trạng thái \"" + trangThaiHienTai + "\" nên không thể hủy");
         }
+
+        for (int[] x : hoan) {
+            if (spctRepo.hoanKho(x[0], x[1]) != 1) {
+                throw new IllegalStateException("Không hoàn được tồn kho biến thể " + x[0]);
+            }
+        }
+        if (idMa != null) ggRepo.hoanLuot(idMa);
+
+        HoaDon fresh = hdRepo.findById(idDon).orElseThrow();
+        fresh.setGhiChu(noiGhiChu(fresh.getGhiChu(), lyDo));
+        if (DA_THANH_TOAN.equals(fresh.getTrangThaiThanhToan())) fresh.setTrangThaiThanhToan(DA_HOAN_TIEN);
+        hdRepo.save(fresh);
     }
 
     private void huyDon(HoaDon h, String lyDo) {
@@ -118,7 +154,11 @@ public class DonHangKhachService {
                     + "\" nên không thể hủy. Vui lòng liên hệ cửa hàng.");
         }
 
-        for (int[] x : hoan) spctRepo.hoanKho(x[0], x[1]);
+        for (int[] x : hoan) {
+            if (spctRepo.hoanKho(x[0], x[1]) != 1) {
+                throw new IllegalStateException("Không hoàn được tồn kho biến thể " + x[0]);
+            }
+        }
         if (idMa != null) ggRepo.hoanLuot(idMa);
 
         HoaDon fresh = hdRepo.findById(idDon).orElseThrow();

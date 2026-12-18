@@ -10,6 +10,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
@@ -22,12 +25,10 @@ public class KichThuocService {
     }
 
     @Transactional
-    public KichThuocResponse create(KichThuocRequest input) {
+    public synchronized KichThuocResponse create(KichThuocRequest input) {
         validate(input);
-        if (repository.existsByMaKichThuocIgnoreCase(input.maKichThuoc().trim())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Mã kích thước đã tồn tại");
-        }
         KichThuoc item = new KichThuoc();
+        item.setMaKichThuoc(nextCode());
         apply(item, input);
         return toResponse(repository.save(item));
     }
@@ -37,22 +38,36 @@ public class KichThuocService {
         validate(input);
         KichThuoc item = repository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy kích thước"));
-        if (repository.existsByMaKichThuocIgnoreCaseAndIdNot(input.maKichThuoc().trim(), id)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Mã kích thước đã tồn tại");
-        }
         apply(item, input);
         return toResponse(repository.save(item));
     }
 
     private void validate(KichThuocRequest input) {
-        if (input == null || input.maKichThuoc() == null || input.maKichThuoc().isBlank()
-                || input.tenKichThuoc() == null || input.tenKichThuoc().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mã và tên kích thước không được trống");
+        if (input == null || input.tenKichThuoc() == null || input.tenKichThuoc().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tên kích thước không được để trống");
         }
     }
 
+    /** Sinh mã KichThuoc tự động theo số lớn nhất hiện có: KT01, KT02, ... */
+    private String nextCode() {
+        Pattern pattern = Pattern.compile("^KT(\\d+)$", Pattern.CASE_INSENSITIVE);
+        int max = repository.findAll().stream()
+                .map(KichThuoc::getMaKichThuoc)
+                .filter(java.util.Objects::nonNull)
+                .mapToInt(code -> {
+                    Matcher matcher = pattern.matcher(code.trim());
+                    return matcher.matches() ? Integer.parseInt(matcher.group(1)) : 0;
+                })
+                .max().orElse(0);
+        int next = max + 1;
+        String candidate;
+        do {
+            candidate = String.format(Locale.ROOT, "KT%02d", next++);
+        } while (repository.existsByMaKichThuocIgnoreCase(candidate));
+        return candidate;
+    }
+
     private void apply(KichThuoc item, KichThuocRequest input) {
-        item.setMaKichThuoc(input.maKichThuoc().trim());
         item.setTenKichThuoc(input.tenKichThuoc().trim());
         item.setMoTa(input.moTa());
         item.setTrangThai(input.trangThai() == null ? true : input.trangThai());

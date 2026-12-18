@@ -10,6 +10,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
@@ -22,12 +25,10 @@ public class ThuongHieuService {
     }
 
     @Transactional
-    public ThuongHieuResponse create(ThuongHieuRequest input) {
+    public synchronized ThuongHieuResponse create(ThuongHieuRequest input) {
         validate(input);
-        if (repository.existsByMaThuongHieuIgnoreCase(input.maThuongHieu().trim())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Mã thương hiệu đã tồn tại");
-        }
         ThuongHieu item = new ThuongHieu();
+        item.setMaThuongHieu(nextCode());
         apply(item, input);
         return toResponse(repository.save(item));
     }
@@ -37,22 +38,36 @@ public class ThuongHieuService {
         validate(input);
         ThuongHieu item = repository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy thương hiệu"));
-        if (repository.existsByMaThuongHieuIgnoreCaseAndIdNot(input.maThuongHieu().trim(), id)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Mã thương hiệu đã tồn tại");
-        }
         apply(item, input);
         return toResponse(repository.save(item));
     }
 
     private void validate(ThuongHieuRequest input) {
-        if (input == null || input.maThuongHieu() == null || input.maThuongHieu().isBlank()
-                || input.tenThuongHieu() == null || input.tenThuongHieu().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Mã và tên thương hiệu không được trống");
+        if (input == null || input.tenThuongHieu() == null || input.tenThuongHieu().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tên thương hiệu không được để trống");
         }
     }
 
+    /** Sinh mã ThuongHieu tự động theo số lớn nhất hiện có: TH01, TH02, ... */
+    private String nextCode() {
+        Pattern pattern = Pattern.compile("^TH(\\d+)$", Pattern.CASE_INSENSITIVE);
+        int max = repository.findAll().stream()
+                .map(ThuongHieu::getMaThuongHieu)
+                .filter(java.util.Objects::nonNull)
+                .mapToInt(code -> {
+                    Matcher matcher = pattern.matcher(code.trim());
+                    return matcher.matches() ? Integer.parseInt(matcher.group(1)) : 0;
+                })
+                .max().orElse(0);
+        int next = max + 1;
+        String candidate;
+        do {
+            candidate = String.format(Locale.ROOT, "TH%02d", next++);
+        } while (repository.existsByMaThuongHieuIgnoreCase(candidate));
+        return candidate;
+    }
+
     private void apply(ThuongHieu item, ThuongHieuRequest input) {
-        item.setMaThuongHieu(input.maThuongHieu().trim());
         item.setTenThuongHieu(input.tenThuongHieu().trim());
         item.setMoTa(input.moTa());
         item.setTrangThai(input.trangThai() == null ? true : input.trangThai());

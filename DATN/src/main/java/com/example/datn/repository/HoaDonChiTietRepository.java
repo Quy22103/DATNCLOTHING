@@ -29,6 +29,10 @@ public interface HoaDonChiTietRepository extends JpaRepository<HoaDonChiTiet, In
           join c.sanPhamChiTiet v
           join c.hoaDon h
         where h.trangThai <> :huy
+          and not (h.hinhThucMuaHang = 'Tại quầy'
+                   and h.trangThai = 'Chờ xác nhận'
+                   and h.trangThaiThanhToan = 'Chưa thanh toán'
+                   and h.maHoaDon like 'POS%')
         group by v.sanPham.id
         """)
     List<Object[]> daBanTheoSanPham(@Param("huy") String huy);

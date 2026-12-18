@@ -17,10 +17,13 @@ public class PaymentConfig {
     private String accountName;
     @Value("${app.payment.webhook-key:}")
     private String webhookKey;
-    @Value("${app.payment.expire-minutes:30}")
+    @Value("${app.payment.expire-minutes:5}")
     private int expireMinutes;
     @Value("${app.payment.demo:false}")
     private boolean demo;
+
+    @Value("${app.payment.demo-base-url:}")
+    private String demoBaseUrl;
 
     public boolean daCauHinh() {
         return accountNo != null && !accountNo.isBlank() && bankCode != null && !bankCode.isBlank();

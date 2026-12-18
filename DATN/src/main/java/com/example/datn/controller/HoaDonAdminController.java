@@ -61,22 +61,4 @@ public class HoaDonAdminController {
         }
     }
 
-    @PostMapping("/{id}/hoan-phi")
-    public ResponseEntity<?> confirmRefund(@PathVariable Integer id, @RequestBody(required = false) Map<String, String> body) {
-        try {
-            String ghiChu = body != null ? body.get("ghiChu") : null;
-            return ResponseEntity.ok(hoaDonAdminService.confirmRefund(id, ghiChu));
-        } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
-    }
-
-    @PostMapping("/{id}/mua-lai-ngay")
-    public ResponseEntity<?> recreateCompensateOrder(@PathVariable Integer id) {
-        try {
-            return ResponseEntity.ok(hoaDonAdminService.recreateCompensateOrder(id));
-        } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
-    }
 }

@@ -105,6 +105,39 @@ public class DonHangKhachService {
         return true;
     }
 
+    // Đơn VNPay quá hạn thanh toán: KHÔNG giữ lại trong hóa đơn. Hoàn kho + hoàn lượt mã giảm giá
+    // rồi xóa hẳn hóa đơn cùng chi tiết. Trả về false nếu đơn đã được xử lý trước đó
+    // (khách vừa thanh toán, admin vừa xác nhận, hoặc chưa tới hạn).
+    @Transactional
+    public boolean xoaQuaHanVnPay(Integer idDon, LocalDateTime han) {
+        HoaDon h = hdRepo.findByIdForUpdate(idDon).orElse(null);
+        // Kiểm tra lại sau khi đã khóa dòng: IPN/trang kết quả của VNPay có thể vừa ghi nhận thanh toán.
+        if (h == null || !ThanhToanService.VNPAY.equals(h.getPhuongThucThanhToan())
+                || !ThanhToanService.CHO_THANH_TOAN.equals(h.getTrangThaiThanhToan())
+                || !CHO_XAC_NHAN.equals(h.getTrangThai())
+                || h.getNgayTao() == null || h.getNgayTao().isAfter(han)) return false;
+
+        // Đọc hết dữ liệu cần dùng TRƯỚC khi chạy các lệnh xóa/cập nhật (chúng làm sạch bộ nhớ đệm Hibernate)
+        Integer idMa = h.getGiamGia() == null ? null : h.getGiamGia().getId();
+        List<int[]> hoan = ctRepo.findByOrderIds(List.of(idDon)).stream()
+                .map(c -> new int[]{c.getSanPhamChiTiet().getId(), c.getSoLuong()})
+                .sorted(Comparator.comparingInt(a -> a[0]))        // thứ tự mã tăng dần, tránh khóa chéo
+                .toList();
+
+        ctRepo.xoaTheoHoaDon(idDon);
+        if (hdRepo.xoaNeuChoThanhToan(idDon, ThanhToanService.CHO_THANH_TOAN) == 0) {
+            // Ném lỗi để rollback cả việc xóa chi tiết ở trên
+            throw new IllegalStateException("Đơn " + idDon + " không còn ở trạng thái chờ thanh toán");
+        }
+        for (int[] x : hoan) {
+            if (spctRepo.hoanKho(x[0], x[1]) != 1) {
+                throw new IllegalStateException("Không hoàn được tồn kho biến thể " + x[0]);
+            }
+        }
+        if (idMa != null) ggRepo.hoanLuot(idMa);
+        return true;
+    }
+
     // Nhân viên hủy đơn: hoàn kho đúng 1 lần, dùng cho đơn "Chờ xác nhận" và "Đã xác nhận"
     @Transactional
     public void huyBoiNhanVien(Integer idDon, String lyDo) {

@@ -135,16 +135,25 @@ public class ThanhToanService {
 
     // ---------------- Tự hủy đơn QR quá hạn ----------------
 
-    @Scheduled(fixedDelay = 60_000, initialDelay = 30_000)
+    @Scheduled(fixedDelay = 15_000, initialDelay = 30_000)
     public void huyDonQuaHan() {
         LocalDateTime han = LocalDateTime.now().minusMinutes(cfg.getExpireMinutes());
-        List<Integer> ids = new java.util.ArrayList<>(hdRepo.findQuaHan(QR, CHO_THANH_TOAN, CHO_XAC_NHAN, han));
-        ids.addAll(hdRepo.findQuaHan(VNPAY, CHO_THANH_TOAN, CHO_XAC_NHAN, han));
-        for (Integer id : ids) {
+
+        // Đơn QR: chuyển sang "Đã hủy" (vẫn lưu lại để đối soát nếu tiền về muộn)
+        for (Integer id : hdRepo.findQuaHan(QR, CHO_THANH_TOAN, CHO_XAC_NHAN, han)) {
             try {
                 if (donHangKhach.huyQuaHan(id, han)) log.info("Đã hủy đơn QR quá hạn thanh toán, id={}", id);
             } catch (RuntimeException e) {
-                log.warn("Không hủy được đơn quá hạn id={}: {}", id, e.getMessage());
+                log.warn("Không hủy được đơn QR quá hạn id={}: {}", id, e.getMessage());
+            }
+        }
+
+        // Đơn VNPay: hoàn kho/mã giảm giá rồi XÓA HẲN, không lưu trong danh sách hóa đơn
+        for (Integer id : hdRepo.findQuaHan(VNPAY, CHO_THANH_TOAN, CHO_XAC_NHAN, han)) {
+            try {
+                if (donHangKhach.xoaQuaHanVnPay(id, han)) log.info("Đã xóa đơn VNPay quá hạn thanh toán, id={}", id);
+            } catch (RuntimeException e) {
+                log.warn("Không xóa được đơn VNPay quá hạn id={}: {}", id, e.getMessage());
             }
         }
     }

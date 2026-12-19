@@ -186,6 +186,12 @@ public interface HoaDonRepository extends JpaRepository<HoaDon, Integer> {
     );
 
 
+    // Xóa hẳn hóa đơn nhưng CHỈ khi vẫn đang "Chờ thanh toán" (đơn VNPay quá hạn).
+    // Trả về 1 nếu xóa được, 0 nếu khách vừa thanh toán xong hoặc đơn đã đổi trạng thái.
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM HoaDon h WHERE h.id = :id AND h.trangThaiThanhToan = :tt")
+    int xoaNeuChoThanhToan(@Param("id") Integer id, @Param("tt") String trangThaiThanhToan);
+
     // Cập nhật trạng thái thanh toán có điều kiện.
     // Tránh webhook gọi nhiều lần ghi đè trạng thái đã cập nhật.
     //

@@ -32,6 +32,8 @@ public class VnPayController {
         res.put("maHoaDon", kq.maHoaDon());
         res.put("soTien", kq.soTien());
         res.put("thongBao", kq.thongBao());
+        res.put("daHuy", kq.daHuy());               // đơn đã bị xóa do quá hạn -> frontend về trang chủ
+        res.put("conLaiGiay", kq.conLaiGiay());     // thời gian còn lại để thanh toán lại
         return res;
     }
 

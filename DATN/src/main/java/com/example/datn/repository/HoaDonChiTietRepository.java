@@ -2,6 +2,7 @@ package com.example.datn.repository;
 
 import com.example.datn.entity.HoaDonChiTiet;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -21,6 +22,11 @@ public interface HoaDonChiTietRepository extends JpaRepository<HoaDonChiTiet, In
         order by c.id
         """)
     List<HoaDonChiTiet> findByOrderIds(@Param("ids") Collection<Integer> ids);
+
+    // Xóa toàn bộ dòng chi tiết của một hóa đơn (dùng khi xóa đơn VNPay quá hạn)
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from HoaDonChiTiet c where c.hoaDon.id = :id")
+    int xoaTheoHoaDon(@Param("id") Integer id);
 
     // Tổng số lượng đã bán theo sản phẩm, không tính đơn đã hủy
     @Query("""

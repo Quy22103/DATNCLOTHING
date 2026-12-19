@@ -38,7 +38,8 @@ public class DonHangService {
 
 
 
-    private record Dong(SanPhamChiTiet v, int soLuong) {}
+    // gia = đơn giá thực tế khách phải trả (đã trừ đợt giảm giá nếu có)
+    private record Dong(SanPhamChiTiet v, int soLuong, BigDecimal gia) {}
     private record Tinh(List<Dong> dong, BigDecimal truoc, BigDecimal giam, BigDecimal ship,
                         BigDecimal tong, GiamGia giamGia, Double km, boolean shipTamTinh) {}
 
@@ -102,7 +103,7 @@ public class DonHangService {
             ct.setHoaDon(hd);
             ct.setSanPhamChiTiet(d.v());
             ct.setSoLuong(d.soLuong());
-            ct.setDonGia(d.v().getGiaBan());          // giá tại thời điểm mua
+            ct.setDonGia(d.gia().setScale(2, RoundingMode.HALF_UP));   // giá thực trả tại thời điểm mua (đã trừ khuyến mãi)
             chiTiet.add(ct);
         }
         hdctRepo.saveAll(chiTiet);
@@ -125,6 +126,7 @@ public class DonHangService {
         Map<Integer, SanPhamChiTiet> byId = ctRepo.findAllByIdWithDetails(qty.keySet()).stream()
                 .collect(Collectors.toMap(SanPhamChiTiet::getId, v -> v));
 
+        LocalDate homNay = LocalDate.now();      // dùng chung 1 mốc ngày cho cả đơn
         List<Dong> dong = new ArrayList<>();
         BigDecimal truoc = BigDecimal.ZERO;
         for (Map.Entry<Integer, Integer> e : qty.entrySet()) {
@@ -137,8 +139,9 @@ public class DonHangService {
             if (e.getValue() > ton) {
                 throw new RuntimeException(ten(v) + (ton == 0 ? " đã hết hàng" : " chỉ còn " + ton + " sản phẩm"));
             }
-            dong.add(new Dong(v, e.getValue()));
-            truoc = truoc.add(v.getGiaBan().multiply(BigDecimal.valueOf(e.getValue())));
+            BigDecimal gia = GiaKhuyenMaiService.giaSauKhuyenMai(v, homNay);
+            dong.add(new Dong(v, e.getValue(), gia));
+            truoc = truoc.add(gia.multiply(BigDecimal.valueOf(e.getValue())));
         }
 
         GiamGia gg = null;

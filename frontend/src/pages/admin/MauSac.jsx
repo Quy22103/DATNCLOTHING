@@ -166,8 +166,11 @@ export default function MauSac() {
             <Modal title={editing ? 'Sửa màu sắc' : 'Thêm màu sắc'} open={open} destroyOnClose
                    onOk={submit} onCancel={() => setOpen(false)} okText="Lưu" cancelText="Hủy">
                 <Form form={form} layout="vertical">
-                    <Form.Item name="maMau" label="Mã màu" rules={[{ required: true, message: 'Nhập mã màu' }]}>
-                        <Input placeholder="VD: MAU06" />
+                    <Form.Item label="Mã màu">
+                        <Input
+                            value={editing?.maMau || 'Hệ thống tự động tạo mã khi lưu'}
+                            disabled
+                        />
                     </Form.Item>
                     <Form.Item name="tenMau" label="Tên màu" rules={[{ required: true, message: 'Nhập tên màu' }]}>
                         <Input placeholder="VD: Xanh navy" />

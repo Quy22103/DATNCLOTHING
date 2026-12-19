@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
 import {
     Card, Col, Row, Statistic, DatePicker, Button, Select,
-    Input, Segmented, Table, Tag, Space, Badge, Alert, message
+    Input, Table, Tag, Space, Badge, Alert, message
 } from 'antd'
 import {
     ReloadOutlined, SearchOutlined, WarningOutlined, ClockCircleOutlined
 } from '@ant-design/icons'
-import dayjs from 'dayjs'
 import {
     LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer
 } from 'recharts'
+import dayjs from 'dayjs'
 import api from '../../api/axios'
 
 const formatVND = (val) =>
@@ -18,11 +18,9 @@ const formatVND = (val) =>
 export default function Dashboard() {
     const [loading, setLoading] = useState(false)
 
-    // Bộ lọc theo đúng voice video [17:56 - 18:40]
-    const [boLocThoiGian, setBoLocThoiGian] = useState('ALL')
+    // Lọc theo khoảng ngày do người dùng chọn; không dùng các mốc thời gian nhanh.
     const [tuNgay, setTuNgay] = useState(dayjs().subtract(30, 'day'))
     const [denNgay, setDenNgay] = useState(dayjs())
-    const [thongKeTheo, setThongKeTheo] = useState('NGAY')
     const [tuKhoaSanPham, setTuKhoaSanPham] = useState('')
     const [idChatLieu, setIdChatLieu] = useState(null)
     const [loaiSapXepSanPham, setLoaiSapXepSanPham] = useState('BAN_CHAY')
@@ -33,8 +31,7 @@ export default function Dashboard() {
             loiNhuanBanHang: 0,
             tongSoDonHang: 0,
             soDonHoanThanh: 0,
-            soDonHuyHoan: 0,
-            tienDonHuyHoan: 0,
+            soDonHoanTra: 0,
             giaTriTrungBinhDon: 0,
             tongSanPhamDaBan: 0,
             doanhThuHomNay: 0,
@@ -47,7 +44,6 @@ export default function Dashboard() {
             'Đã xác nhận': 0,
             'Đang giao hàng': 0,
             'Đã hoàn thành': 0,
-            'Đã hủy': 0,
         },
         danhSachChatLieu: [],
     })
@@ -55,15 +51,19 @@ export default function Dashboard() {
     const fetchThongKe = async () => {
         setLoading(true)
         try {
+            if (tuNgay && denNgay && tuNgay.isAfter(denNgay, 'day')) {
+                message.warning('Ngày bắt đầu không được sau ngày kết thúc')
+                return
+            }
+
+            const coKhoangNgay = Boolean(tuNgay || denNgay)
             const params = {
-                boLocThoiGian,
-                thongKeTheo,
+                boLocThoiGian: coKhoangNgay ? 'TUY_CHON' : 'ALL',
+                thongKeTheo: 'NGAY',
                 loaiSapXepSanPham,
             }
-            if (boLocThoiGian === 'TUY_CHON') {
-                if (tuNgay) params.tuNgay = tuNgay.format('YYYY-MM-DD')
-                if (denNgay) params.denNgay = denNgay.format('YYYY-MM-DD')
-            }
+            if (tuNgay) params.tuNgay = tuNgay.format('YYYY-MM-DD')
+            if (denNgay) params.denNgay = denNgay.format('YYYY-MM-DD')
             if (tuKhoaSanPham.trim()) {
                 params.tuKhoaSanPham = tuKhoaSanPham.trim()
             }
@@ -83,7 +83,7 @@ export default function Dashboard() {
 
     useEffect(() => {
         fetchThongKe()
-    }, [boLocThoiGian, thongKeTheo, idChatLieu, loaiSapXepSanPham])
+    }, [tuNgay, denNgay, idChatLieu, loaiSapXepSanPham])
 
     const { kpi, bieuDo, sanPhamList, trangThaiDonHang, danhSachChatLieu } = dashboard
 
@@ -96,9 +96,9 @@ export default function Dashboard() {
             suffix: `(${kpi?.soDonHoanThanh ?? 0} đơn HT)`,
         },
         {
-            title: 'Đơn hoàn / Đã hủy',
-            value: kpi?.soDonHuyHoan ?? 0,
-            suffix: `(${formatVND(kpi?.tienDonHuyHoan ?? 0)})`,
+            title: 'Đơn hoàn trả',
+            value: kpi?.soDonHoanTra ?? 0,
+            suffix: 'đơn',
             color: '#cf1322',
         },
         { title: 'Giá trị trung bình đơn', value: kpi?.giaTriTrungBinhDon ?? 0, suffix: '₫' },
@@ -118,7 +118,6 @@ export default function Dashboard() {
             'Đã xác nhận': 0,
             'Đang giao hàng': 0,
             'Đã hoàn thành': 0,
-            'Đã hủy': 0,
         }
     )
 
@@ -143,10 +142,8 @@ export default function Dashboard() {
     ]
 
     const handleResetFilters = () => {
-        setBoLocThoiGian('ALL')
         setTuNgay(dayjs().subtract(30, 'day'))
         setDenNgay(dayjs())
-        setThongKeTheo('NGAY')
         setTuKhoaSanPham('')
         setIdChatLieu(null)
         setLoaiSapXepSanPham('BAN_CHAY')
@@ -171,51 +168,24 @@ export default function Dashboard() {
                 <Space direction="vertical" size="middle" style={{ width: '100%' }}>
                     <div style={{ display: 'flex', gap: 16, alignItems: 'end', flexWrap: 'wrap' }}>
                         <div>
-                            <div style={{ marginBottom: 4, fontWeight: 500 }}>Khoảng thời gian</div>
-                            <Segmented
-                                value={boLocThoiGian}
-                                onChange={setBoLocThoiGian}
-                                options={[
-                                    { label: 'Tất cả', value: 'ALL' },
-                                    { label: 'Hôm nay', value: 'HOM_NAY' },
-                                    { label: 'Tuần này', value: 'TUAN_NAY' },
-                                    { label: 'Tháng này', value: 'THANG_NAY' },
-                                    { label: 'Tháng trước', value: 'THANG_TRUOC' },
-                                    { label: 'Năm nay', value: 'NAM_NAY' },
-                                    { label: 'Tùy chọn', value: 'TUY_CHON' },
-                                ]}
-                            />
-                        </div>
-
-                        <div>
-                            <div style={{ marginBottom: 4 }}>Từ ngày</div>
+                            <div style={{ marginBottom: 4, fontWeight: 500 }}>Từ ngày</div>
                             <DatePicker
                                 value={tuNgay}
-                                onChange={(d) => { setTuNgay(d); setBoLocThoiGian('TUY_CHON') }}
+                                onChange={setTuNgay}
                                 format="DD/MM/YYYY"
+                                allowClear
+                                disabledDate={(current) => Boolean(current && denNgay && current.isAfter(denNgay, 'day'))}
                             />
                         </div>
 
                         <div>
-                            <div style={{ marginBottom: 4 }}>Đến ngày</div>
+                            <div style={{ marginBottom: 4, fontWeight: 500 }}>Đến ngày</div>
                             <DatePicker
                                 value={denNgay}
-                                onChange={(d) => { setDenNgay(d); setBoLocThoiGian('TUY_CHON') }}
+                                onChange={setDenNgay}
                                 format="DD/MM/YYYY"
-                            />
-                        </div>
-
-                        <div>
-                            <div style={{ marginBottom: 4 }}>Thống kê theo</div>
-                            <Select
-                                style={{ width: 140 }}
-                                value={thongKeTheo}
-                                onChange={setThongKeTheo}
-                                options={[
-                                    { value: 'NGAY', label: 'Theo Ngày' },
-                                    { value: 'THANG', label: 'Theo Tháng' },
-                                    { value: 'NAM', label: 'Theo Năm' },
-                                ]}
+                                allowClear
+                                disabledDate={(current) => Boolean(current && tuNgay && current.isBefore(tuNgay, 'day'))}
                             />
                         </div>
 

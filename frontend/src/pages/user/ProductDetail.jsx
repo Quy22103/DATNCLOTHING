@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { Modal, Table } from 'antd'
+import { App, Modal, Table } from 'antd'
 import { CarOutlined, SwapOutlined, WalletOutlined } from '@ant-design/icons'
 import { fetchProduct, searchProducts } from '../../api/storeApi'
 import { colorsOf, imagesFor, vnd } from '../../data/products'
 import { useCart } from '../../context/CartContext'
 import ProductImage from '../../components/user/ProductImage'
 import ProductCard from '../../components/user/ProductCard'
+import QtyInput from '../../components/user/QtyInput'
 
 // Bảng tham khảo. Hãy thay bằng số đo thực tế của cửa hàng.
 const SIZE_TABLE = [
@@ -53,6 +54,7 @@ function ProductView({ sp }) {
     const [idx, setIdx] = useState(0)
     const [guide, setGuide] = useState(false)
     const { add } = useCart()
+    const { message } = App.useApp()
 
     useEffect(() => { document.title = `${sp.ten} | POLO HOUSE` }, [sp.ten])
 
@@ -66,6 +68,16 @@ function ProductView({ sp }) {
     const giaKhacNhau = vs.some(v => v.giaBan !== rePhat.giaBan || v.giaGoc !== rePhat.giaGoc)
     const tuGia = !bt && giaKhacNhau
     const sale = !tuGia && shown.giaGoc > shown.giaBan ? Math.round((1 - shown.giaBan / shown.giaGoc) * 100) : 0
+
+    const tenBt = bt ? `${sp.ten} (${mau.ten} / ${bt.size})` : ''
+    // Bấm + khi đã chạm tồn kho: hiện thông báo thay vì chỉ khóa nút
+    const tang = () => {
+        if (qty >= bt.soLuong) {
+            message.warning(`Sản phẩm ${tenBt} chỉ còn ${bt.soLuong} sản phẩm trong kho. Không thể chọn ${qty + 1}.`)
+            return
+        }
+        setQty(qty + 1)
+    }
 
     return (
         <>
@@ -110,17 +122,17 @@ function ProductView({ sp }) {
                         {vs.map(v => (
                             <button key={v.id} disabled={v.soLuong === 0} aria-label={`Size ${v.size}${v.soLuong === 0 ? ', hết hàng' : ''}`}
                                     className={`sz ${v.size === size ? 'on' : ''}`}
-                                    onClick={() => { setSize(v.size); setQty(1) }}>{v.size}</button>
+                                    onClick={() => { setSize(v.size); setQty(q => Math.min(q, v.soLuong) || 1) }}>{v.size}</button>
                         ))}
                     </div>
-                    {bt && (bt.soLuong <= 5
-                        ? <p className="warn">Chỉ còn {bt.soLuong} sản phẩm</p>
-                        : <p className="muted">Còn hàng</p>)}
+                    {bt && (
+                        <p className={bt.soLuong <= 5 ? 'warn' : 'muted'}>Còn {bt.soLuong} sản phẩm</p>
+                    )}
 
                     <div className="qty big">
-                        <button aria-label="Giảm số lượng" onClick={() => setQty(Math.max(1, qty - 1))}>−</button>{qty}
-                        <button aria-label="Tăng số lượng" disabled={!bt || qty >= bt.soLuong}
-                                onClick={() => setQty(Math.min(bt?.soLuong ?? 1, qty + 1))}>+</button>
+                        <button aria-label="Giảm số lượng" onClick={() => setQty(Math.max(1, qty - 1))}>−</button>
+                        <QtyInput value={qty} max={bt?.soLuong ?? 1} disabled={!bt} ten={tenBt} onChange={setQty} />
+                        <button aria-label="Tăng số lượng" disabled={!bt} onClick={tang}>+</button>
                     </div>
                     <button className="btn full" disabled={!bt} onClick={() => add(bt.id, qty)}>
                         {bt ? 'Thêm vào giỏ hàng' : 'Chọn kích thước để thêm vào giỏ'}

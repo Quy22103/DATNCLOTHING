@@ -122,8 +122,12 @@ export default function DanhMuc() {
         <Modal title={editing ? 'Sửa danh mục' : 'Thêm danh mục'} open={open} onCancel={() => setOpen(false)}
                onOk={submit} confirmLoading={saving} okText="Lưu" cancelText="Hủy" destroyOnClose>
             <Form form={form} layout="vertical">
-                <Form.Item name="maDanhMuc" label="Mã danh mục" rules={[{ required:true, whitespace:true, message:'Vui lòng nhập mã danh mục' }]}>
-                    <Input maxLength={20} /></Form.Item>
+                <Form.Item label="Mã danh mục">
+                    <Input
+                        value={editing?.maDanhMuc || 'Hệ thống tự động tạo mã khi lưu'}
+                        disabled
+                    />
+                </Form.Item>
                 <Form.Item name="tenDanhMuc" label="Tên danh mục" rules={[{ required:true, whitespace:true, message:'Vui lòng nhập tên danh mục' }]}>
                     <Input maxLength={100} /></Form.Item>
                 <Form.Item name="moTa" label="Mô tả"><Input.TextArea rows={3} maxLength={255} showCount /></Form.Item>

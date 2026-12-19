@@ -168,8 +168,15 @@ export default function ThanhToan() {
                 phuongThuc: method, luuDiaChi: saveAddr, items: payload,
             })
             clear()
-            if (method === 'QR') {
-                navigate(`/thanh-toan-qr/${data.maHoaDon}`, { replace: true })
+            if (method === 'VNPAY') {
+                // Lấy đường dẫn thanh toán rồi chuyển sang trang của VNPay (đơn tự hủy nếu quá 5 phút)
+                try {
+                    const { data: p } = await api.post(`/user/thanh-toan/${data.maHoaDon}/vnpay`)
+                    window.location.href = p.paymentUrl
+                } catch (err2) {
+                    setError(err2.response?.data?.message ?? 'Không mở được trang thanh toán VNPay')
+                    navigate('/tai-khoan/don-hang/' + data.maHoaDon, { replace: true })
+                }
             } else {
                 navigate(`/dat-hang-thanh-cong/${data.maHoaDon}`, { replace: true, state: { tongTien: data.tongTien } })
             }
@@ -236,11 +243,11 @@ export default function ThanhToan() {
                         <input type="radio" name="pt" checked={method === 'COD'} onChange={() => setMethod('COD')} />
                         {' '}Thanh toán khi nhận hàng (COD)
                     </label>
-                    <label className={`pay ${method === 'QR' ? 'on' : ''}`}>
-                        <input type="radio" name="pt" checked={method === 'QR'} onChange={() => setMethod('QR')} />
-                        {' '}Chuyển khoản bằng mã QR
+                    <label className={`pay ${method === 'VNPAY' ? 'on' : ''}`}>
+                        <input type="radio" name="pt" checked={method === 'VNPAY'} onChange={() => setMethod('VNPAY')} />
+                        {' '}Thanh toán qua VNPay
                         <small className="muted" style={{ display: 'block', marginLeft: 22 }}>
-                            Quét mã bằng ứng dụng ngân hàng, đơn được xác nhận thanh toán tự động.
+                            Thẻ ATM / QR ngân hàng. Bạn cần thanh toán trong vòng 5 phút, quá thời gian này đơn hàng sẽ tự động bị hủy.
                         </small>
                     </label>
                 </div>
@@ -295,7 +302,7 @@ export default function ThanhToan() {
                     {error && <p className="warn">{error}</p>}
                     {notices.length > 0 && <p className="warn">Số lượng trong giỏ vừa thay đổi theo tồn kho. Vui lòng đọc thông báo phía trên và bấm “Đã hiểu” trước khi đặt hàng.</p>}
                     <button className="btn full" disabled={busy || !canCheckout || !quote || pending || notices.length > 0}>
-                        {busy ? 'Đang đặt hàng...' : method === 'QR' ? 'Đặt hàng và thanh toán' : 'Đặt hàng'}
+                        {busy ? 'Đang đặt hàng...' : method === 'VNPAY' ? 'Đặt hàng và thanh toán' : 'Đặt hàng'}
                     </button>
                     <p style={{ marginTop: 14 }}><Link to="/gio-hang" className="link">Quay lại giỏ hàng</Link></p>
                 </aside>

@@ -122,8 +122,12 @@ export default function ThuongHieu() {
         <Modal title={editing ? 'Sửa thương hiệu' : 'Thêm thương hiệu'} open={open} onCancel={() => setOpen(false)}
                onOk={submit} confirmLoading={saving} okText="Lưu" cancelText="Hủy" destroyOnClose>
             <Form form={form} layout="vertical">
-                <Form.Item name="maThuongHieu" label="Mã thương hiệu" rules={[{ required:true, whitespace:true, message:'Vui lòng nhập mã thương hiệu' }]}>
-                    <Input maxLength={50} /></Form.Item>
+                <Form.Item label="Mã thương hiệu">
+                    <Input
+                        value={editing?.maThuongHieu || 'Hệ thống tự động tạo mã khi lưu'}
+                        disabled
+                    />
+                </Form.Item>
                 <Form.Item name="tenThuongHieu" label="Tên thương hiệu" rules={[{ required:true, whitespace:true, message:'Vui lòng nhập tên thương hiệu' }]}>
                     <Input maxLength={150} /></Form.Item>
                 <Form.Item name="moTa" label="Mô tả"><Input.TextArea rows={3} maxLength={255} showCount /></Form.Item>

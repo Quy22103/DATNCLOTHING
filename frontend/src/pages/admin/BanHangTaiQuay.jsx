@@ -34,14 +34,17 @@ const emptyBank = { bin: '', account: '', name: '' }
 function PosQuantity({ quantity, disabled, onCommit }) {
     const [raw, setRaw] = useState(String(quantity))
     useEffect(() => { setRaw(String(quantity)) }, [quantity])
-    const commit = () => {
+    const commit = async () => {
         const n = Number(raw)
         if (!/^\d+$/.test(raw.trim()) || !Number.isSafeInteger(n) || n < 1) {
             message.warning('Vui lòng nhập số lượng nguyên lớn hơn 0')
             setRaw(String(quantity))
             return
         }
-        if (n === quantity || !onCommit(n)) setRaw(String(quantity))
+        if (n === quantity) return
+        const result = onCommit(n)
+        const ok = result && typeof result.then === 'function' ? await result : result
+        if (!ok) setRaw(String(quantity))
     }
     return <Space.Compact>
         <Button size="small" disabled={disabled || quantity <= 1} onClick={() => onCommit(quantity - 1)}>−</Button>
@@ -60,7 +63,7 @@ export default function BanHangTaiQuay() {
     const [keyword, setKeyword] = useState(''), [category, setCategory] = useState(), [brand, setBrand] = useState(), [color, setColor] = useState(), [size, setSize] = useState()
     const [customers, setCustomers] = useState([]), [customerSearch, setCustomerSearch] = useState('')
     const [quote, setQuote] = useState(null), [quoteError, setQuoteError] = useState(''), [quoting, setQuoting] = useState(false)
-    const [confirm, setConfirm] = useState(false), [busy, setBusy] = useState(false), [receipt, setReceipt] = useState(null)
+    const [confirm, setConfirm] = useState(false), [busy, setBusy] = useState(false), [cartBusy, setCartBusy] = useState(false), [receipt, setReceipt] = useState(null)
     const busyRef = useRef(false)
     const [page, setPage] = useState(1)
     const [scanOpen, setScanOpen] = useState(false), [scanCode, setScanCode] = useState(''), [scanMatches, setScanMatches] = useState(null)
@@ -78,7 +81,43 @@ export default function BanHangTaiQuay() {
     useEffect(() => { setPage(1) }, [keyword, category, brand, color, size])
     const patch = (changes, id = draft.id) => setDrafts(old => old.map(d => d.id === id ? { ...d, ...changes } : d))
     const refresh = async () => { setLoading(true); try { setProducts((await api.get(`${endpoint}/san-pham`)).data) } catch(e) { message.error(errorText(e)) } finally { setLoading(false) } }
-    useEffect(() => { refresh() }, [])
+    useEffect(() => {
+        let live = true
+        const restore = async () => {
+            setLoading(true)
+            try {
+                const [productRes, draftRes] = await Promise.all([
+                    api.get(`${endpoint}/san-pham`),
+                    api.get(`${endpoint}/phieu-cho`)
+                ])
+                if (!live) return
+                const catalog = Array.isArray(productRes.data) ? productRes.data : []
+                setProducts(catalog)
+                let saved = []
+                try { saved = JSON.parse(sessionStorage.getItem(storageKey) || '[]') } catch { saved = [] }
+                const restored = (Array.isArray(draftRes.data) ? draftRes.data : []).map(serverDraft => {
+                    const previous = saved.find(d => d.id === serverDraft.requestId) || {}
+                    return {
+                        ...newDraft(), ...previous, id: serverDraft.requestId,
+                        items: (serverDraft.items || []).map(line => {
+                            const product = catalog.find(p => p.id === line.id)
+                            return product ? { ...product, qty: line.qty } : { id: line.id, ten: 'Sản phẩm không còn kinh doanh', mau: '', size: '', gia: 0, qty: line.qty }
+                        }),
+                        customer: serverDraft.customerId ? { id: serverDraft.customerId, ten: serverDraft.customerName, sdt: serverDraft.customerPhone } : null,
+                        voucher: serverDraft.voucher || null, pending: null
+                    }
+                })
+                const serverIds = new Set(restored.map(d => d.id))
+                const emptyLocalDrafts = (Array.isArray(saved) ? saved : []).filter(d => !serverIds.has(d.id) && !(d.items || []).length && !d.pending)
+                const combined = [...restored, ...emptyLocalDrafts].slice(0, 10)
+                if (combined.length) { setDrafts(combined); setActive(combined[0].id) }
+            } catch (e) {
+                if (live) message.error(errorText(e))
+            } finally { if (live) setLoading(false) }
+        }
+        restore()
+        return () => { live = false }
+    }, [])
     useEffect(() => { sessionStorage.setItem(storageKey, JSON.stringify(drafts)) }, [drafts, storageKey])
     useEffect(() => {
         let live = true
@@ -89,39 +128,81 @@ export default function BanHangTaiQuay() {
     useEffect(() => {
         let live = true; setQuote(null); setQuoteError(''); setQuoting(!!draft.items.length)
         if (!draft.items.length || draft.pending) { setQuoting(false); return }
-        const t = setTimeout(async () => { try { const res = await api.post(`${endpoint}/bao-gia`, { items: draft.items.map(({id,qty})=>({id,qty})), voucher: draft.voucher }); if(live) setQuote({...res.data, key: cartKey}) } catch(e) { if(live) setQuoteError(errorText(e)) } finally { if(live) setQuoting(false) } }, 180)
+        const t = setTimeout(async () => { try { const res = await api.post(`${endpoint}/bao-gia`, { items: draft.items.map(({id,qty})=>({id,qty})), voucher: draft.voucher, requestId: draft.id }); if(live) setQuote({...res.data, key: cartKey}) } catch(e) { if(live) setQuoteError(errorText(e)) } finally { if(live) setQuoting(false) } }, 180)
         return () => { live = false; clearTimeout(t) }
     }, [cartKey, draft.pending, products])
-    const locked = busy || !!draft.pending
+    const locked = busy || cartBusy || !!draft.pending
     const actualQuote = quote?.key === cartKey ? quote : null
-    const changeQty = (p, qty, catalog = products) => {
-        if (locked || !Number.isInteger(qty) || qty < 0) return false
+    const changeQty = async (p, qty, catalog = products) => {
+        if (locked || busyRef.current || !Number.isInteger(qty) || qty < 0) return false
         const current = catalog.find(x => x.id === p.id)
-        const stock = Math.max(0, Number(current?.ton ?? 0))
-        if (qty > stock) { message.warning(`Sản phẩm ${p.ten} (${p.mau} / ${p.size}) chỉ còn ${stock} sản phẩm trong kho. Không thể chọn ${qty}.`); return false }
+        const currentQty = draft.items.find(x => x.id === p.id)?.qty || 0
+        const stockAvailableForThisDraft = Math.max(0, Number(current?.ton ?? 0)) + currentQty
+        if (qty > stockAvailableForThisDraft) {
+            message.warning(`Sản phẩm ${p.ten} (${p.mau} / ${p.size}) chỉ còn ${stockAvailableForThisDraft} sản phẩm có thể chọn cho hóa đơn này.`)
+            return false
+        }
         if (qty > 99) { message.warning('Mỗi biến thể tối đa 99 sản phẩm trong một hóa đơn'); return false }
-        if (qty === draft.items.find(x => x.id === p.id)?.qty) return true
+        if (qty === currentQty) return true
         const items = draft.items.filter(x => x.id !== p.id)
-        if (qty) { const at = draft.items.findIndex(x => x.id === p.id); items.splice(at < 0 ? items.length : at, 0, { ...p, qty }) }
-        patch({ items, voucher: null, transferRef: '' })
-        return true
+        if (qty) {
+            const at = draft.items.findIndex(x => x.id === p.id)
+            items.splice(at < 0 ? items.length : at, 0, { ...p, qty })
+        }
+        busyRef.current = true
+        setCartBusy(true)
+        try {
+            await api.put(`${endpoint}/phieu-cho/${draft.id}/gio-hang`, {
+                items: items.map(({id, qty: count}) => ({id, qty: count})),
+                customerId: draft.customer?.id ?? null,
+                voucher: draft.voucher || null
+            })
+            if (items.length) patch({ items, voucher: draft.voucher, transferRef: '' })
+            else {
+                const resetDraft = newDraft()
+                setDrafts(old => old.map(d => d.id === draft.id ? resetDraft : d))
+                setActive(resetDraft.id)
+            }
+            await refresh()
+            return true
+        } catch (e) {
+            message.error(errorText(e))
+            return false
+        } finally {
+            busyRef.current = false
+            setCartBusy(false)
+        }
+    }
+    const persistDraftMeta = async changes => {
+        if (locked || busyRef.current) return false
+        const nextCustomer = Object.prototype.hasOwnProperty.call(changes, 'customer') ? changes.customer : draft.customer
+        const nextVoucher = Object.prototype.hasOwnProperty.call(changes, 'voucher') ? changes.voucher : draft.voucher
+        if (!draft.items.length) { patch(changes); return true }
+        busyRef.current = true
+        setCartBusy(true)
+        try {
+            await api.put(`${endpoint}/phieu-cho/${draft.id}/gio-hang`, {
+                items: draft.items.map(({id, qty}) => ({id, qty})),
+                customerId: nextCustomer?.id ?? null,
+                voucher: nextVoucher || null
+            })
+            patch(changes)
+            return true
+        } catch (e) {
+            message.error(errorText(e))
+            return false
+        } finally {
+            busyRef.current = false
+            setCartBusy(false)
+        }
     }
     const confirmRemoveItem = p => {
         if (locked || busyRef.current) return
         Modal.confirm({
             title: 'Xác nhận xóa sản phẩm',
-            content: <div>
-                <p>Bạn có chắc chắn muốn xóa sản phẩm này khỏi giỏ hàng?</p>
-                <p><b>{p.ten}</b> ({p.mau} / {p.size})</p>
-                <p>Số lượng: {p.qty}</p>
-            </div>,
-            okText: 'Xóa sản phẩm',
-            cancelText: 'Hủy',
-            okButtonProps: { danger: true },
-            onOk: () => {
-                if (busyRef.current) return
-                if (changeQty(p, 0)) message.success('Đã xóa sản phẩm khỏi giỏ hàng')
-            },
+            content: <div><p>Bạn có chắc chắn muốn xóa sản phẩm này khỏi giỏ hàng?</p><p><b>{p.ten}</b> ({p.mau} / {p.size})</p><p>Số lượng: {p.qty}</p><p>Số lượng đã giữ sẽ được hoàn lại kho.</p></div>,
+            okText: 'Xóa sản phẩm', cancelText: 'Hủy', okButtonProps: { danger: true },
+            onOk: async () => { if (await changeQty(p, 0)) message.success('Đã xóa sản phẩm và hoàn lại tồn kho') }
         })
     }
     const add = (p, catalog = products) => changeQty(p, (draft.items.find(x=>x.id===p.id)?.qty || 0)+1, catalog)
@@ -150,7 +231,7 @@ export default function BanHangTaiQuay() {
                 const p = variants[0]
                 if (Number(p.ton) <= 0) { message.warning(`Sản phẩm ${p.ten} (${p.mau} / ${p.size}) đã hết tồn kho`); return }
                 // Modal blocks other cart edits; close after adding exactly one unit.
-                if (add(p,catalog)) { message.success(`Đã thêm ${p.ten} (${p.mau} / ${p.size}) vào giỏ hàng`); closeScan() }
+                if (await add(p,catalog)) { message.success(`Đã thêm ${p.ten} (${p.mau} / ${p.size}) và giữ hàng trong kho`); closeScan() }
             }
         } catch(e) { if(request === scanRequest.current) message.error(e.response?.data?.message || 'Không tải được dữ liệu sản phẩm để quét mã') }
         finally { if(request === scanRequest.current) { scanningRef.current=false; setScanning(false) } }
@@ -241,9 +322,43 @@ export default function BanHangTaiQuay() {
         if (!validBank(b)) return message.error('Nhập BIN ngân hàng 6 chữ số và số tài khoản hợp lệ')
         localStorage.setItem('polo-pos-bank',JSON.stringify(b)); setBank(b); setBankOpen(false); patch({transferRef:''}); message.success('Đã lưu tài khoản nhận tiền trên trình duyệt này')
     }
-    const removeDraft = id => { if (busy) return; const d = drafts.find(x=>x.id===id); if(d?.pending) { message.warning('Cần xác nhận lại giao dịch đang chờ phản hồi'); return } Modal.confirm({title:'Hủy hóa đơn chờ?',content:'Giỏ hàng này sẽ bị bỏ, không ảnh hưởng tồn kho.',onOk:()=>{const next=drafts.filter(x=>x.id!==id); if(!next.length) next.push(newDraft()); setDrafts(next); if(active===id) setActive(next[0].id)}}) }
-    const addDraft = () => { if(busy) return; if(drafts.length>=10) return message.warning('Tối đa 10 hóa đơn chờ'); const d=newDraft(); setDrafts(old=>[...old,d]); setActive(d.id) }
-    const filtered = products.filter(p => [p.ten,p.ma,p.maSP].some(s=>String(s||'').toLowerCase().includes(keyword.toLowerCase().trim())) && (!category||p.danhMuc===category) && (!brand||p.thuongHieu===brand) && (!color||p.mau===color) && (!size||p.size===size))
+    const removeDraft = id => {
+        if (busy || cartBusy || busyRef.current) return
+        const d = drafts.find(x=>x.id===id)
+        if (d?.pending) { message.warning('Cần xác nhận lại giao dịch đang chờ phản hồi'); return }
+        Modal.confirm({
+            title:'Hủy hóa đơn chờ?',
+            content:'Hệ thống sẽ hủy hóa đơn chờ và hoàn lại toàn bộ số lượng sản phẩm đã giữ vào kho.',
+            okText:'Hủy hóa đơn', cancelText:'Quay lại', okButtonProps:{danger:true},
+            onOk: async () => {
+                if (busyRef.current) return
+                busyRef.current = true
+                setCartBusy(true)
+                try {
+                    await api.delete(`${endpoint}/phieu-cho/${id}`)
+                    const next=drafts.filter(x=>x.id!==id)
+                    if(!next.length) next.push(newDraft())
+                    setDrafts(next)
+                    if(active===id) setActive(next[0].id)
+                    await refresh()
+                    message.success('Đã hủy hóa đơn và hoàn lại tồn kho')
+                } catch(e) { message.error(errorText(e)) }
+                finally { busyRef.current = false; setCartBusy(false) }
+            }
+        })
+    }
+    const addDraft = () => { if(busy || cartBusy || busyRef.current) return; if(drafts.length>=10) return message.warning('Tối đa 10 hóa đơn chờ'); const d=newDraft(); setDrafts(old=>[...old,d]); setActive(d.id) }
+    // POS chỉ hiển thị biến thể còn hàng; dữ liệu gốc vẫn giữ trong state để
+    // khôi phục chi tiết các mặt hàng đã được giữ trong hóa đơn chờ.
+    // ID biến thể được sinh tự tăng, nên ID mới hơn được đưa lên đầu danh sách.
+    const filtered = products
+        .filter(p => Number(p.ton ?? 0) > 0
+            && [p.ten, p.ma, p.maSP].some(s => String(s || '').toLowerCase().includes(keyword.toLowerCase().trim()))
+            && (!category || p.danhMuc === category)
+            && (!brand || p.thuongHieu === brand)
+            && (!color || p.mau === color)
+            && (!size || p.size === size))
+        .sort((a, b) => Number(b.id ?? 0) - Number(a.id ?? 0))
     const opts = k => [...new Set(products.map(p=>p[k]).filter(Boolean))].sort().map(value=>({value,label:value}))
     const canPay = actualQuote && !quoting && (draft.method==='Tiền mặt' ? draft.received != null && draft.received>=actualQuote.total : !!qrValue && draft.transferRef.trim().length>0)
     const submit = async () => {
@@ -289,8 +404,8 @@ export default function BanHangTaiQuay() {
 .polo-pos .pos-invoice-status{font-size:11px;font-weight:500;color:#9a6700;white-space:nowrap}
 .polo-pos .pos-qr{display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px;background:#f4f6fa;border-radius:8px;text-align:center;overflow-wrap:anywhere}
         `}</style>
-        <div className="pos-header"><div><Typography.Title level={3} style={{margin:0}}>Bán hàng tại quầy</Typography.Title><Typography.Text type="secondary">Tạo hóa đơn, chọn sản phẩm và thanh toán trực tiếp</Typography.Text></div><Button onClick={()=>navigate('/admin/hoa-don')}>Quản lý hóa đơn</Button></div>
-        <Card size="small"><Tabs type="editable-card" activeKey={draft.id} onChange={id=>{if(!busy)setActive(id)}} onEdit={(key,action)=>action==='add'?addDraft():removeDraft(key)} items={drafts.map((d,i)=>({key:d.id,label:<span className="pos-invoice-tab"><span>Hóa đơn {i+1}</span><span className="pos-invoice-status" role="status">{d.pending ? 'Chờ phản hồi' : 'Chờ thanh toán'}</span></span>,closable:!busy&&!d.pending}))}/><Typography.Text type="secondary">Hóa đơn chờ chỉ lưu trong phiên trình duyệt, chưa trừ tồn kho.</Typography.Text></Card>
+        <div className="pos-header"><div><Typography.Title level={3} style={{margin:0}}>Bán hàng tại quầy</Typography.Title><Typography.Text type="secondary">Thêm sản phẩm để giữ hàng, thanh toán trực tiếp tại quầy</Typography.Text></div><Button onClick={()=>navigate('/admin/hoa-don')}>Quản lý hóa đơn</Button></div>
+        <Card size="small"><Tabs type="editable-card" activeKey={draft.id} onChange={id=>{if(!busy&&!cartBusy)setActive(id)}} onEdit={(key,action)=>action==='add'?addDraft():removeDraft(key)} items={drafts.map((d,i)=>({key:d.id,label:<span className="pos-invoice-tab"><span>Hóa đơn {i+1}</span><span className="pos-invoice-status" role="status">{d.pending ? 'Chờ phản hồi' : d.items.length ? 'Đang giữ hàng' : 'Chưa có sản phẩm'}</span></span>,closable:!busy&&!cartBusy&&!d.pending}))}/><Typography.Text type="secondary">Hóa đơn không thao tác trong 60 phút sẽ tự động giải phóng hàng.</Typography.Text></Card>
         {draft.pending && <Alert type="warning" showIcon message="Giao dịch chưa nhận được phản hồi. Không tạo lại hóa đơn; hãy thử xác nhận lại bằng cùng mã yêu cầu." action={<Button loading={busy} onClick={submit}>Xác nhận lại</Button>}/>}
         <Row gutter={[16,16]}>
             <Col xs={24} xl={14}><Card title="Danh sách sản phẩm" extra={<Button icon={<ReloadOutlined/>} loading={loading} onClick={reloadProducts}>Tải lại</Button>}>
@@ -309,8 +424,8 @@ export default function BanHangTaiQuay() {
                     {title:'Tạm tính',render:(_,p)=>money((products.find(x=>x.id===p.id)?.gia??p.gia)*p.qty)},
                     {title:'',render:(_,p)=><Button type="text" danger icon={<DeleteOutlined/>} disabled={locked} aria-label="Xóa sản phẩm khỏi giỏ hàng" onClick={()=>confirmRemoveItem(p)}/>}
                 ]}/><Divider/>
-                <div className="pos-label">Khách hàng</div><Select showSearch filterOption={false} allowClear style={{width:'100%'}} placeholder="Khách lẻ / tìm tên, SĐT" disabled={locked} value={draft.customer?.id} onSearch={setCustomerSearch} options={[...new Map([...(draft.customer?[draft.customer]:[]),...customers].map(c=>[c.id,c])).values()].map(c=>({value:c.id,label:`${c.ten} · ${c.sdt||''}`}))} onChange={id=>patch({customer:[...customers,draft.customer].find(c=>c?.id===id)||null})}/>
-                <div className="pos-label">Phiếu giảm giá</div><Select allowClear disabled={locked||!draft.items.length} style={{width:'100%'}} placeholder="Chọn phiếu đủ điều kiện" value={draft.voucher} options={(actualQuote?.vouchers||[]).map(v=>({value:v.code,label:`${v.code} — ${v.name} (${money(v.discount)})`}))} onChange={v=>patch({voucher:v||null,transferRef:''})}/>
+                <div className="pos-label">Khách hàng</div><Select showSearch filterOption={false} allowClear style={{width:'100%'}} placeholder="Khách lẻ / tìm tên, SĐT" disabled={locked} value={draft.customer?.id} onSearch={setCustomerSearch} options={[...new Map([...(draft.customer?[draft.customer]:[]),...customers].map(c=>[c.id,c])).values()].map(c=>({value:c.id,label:`${c.ten} · ${c.sdt||''}`}))} onChange={id=>persistDraftMeta({customer:[...customers,draft.customer].find(c=>c?.id===id)||null})}/>
+                <div className="pos-label">Phiếu giảm giá</div><Select allowClear disabled={locked||!draft.items.length} style={{width:'100%'}} placeholder="Chọn phiếu đủ điều kiện" value={draft.voucher} options={(actualQuote?.vouchers||[]).map(v=>({value:v.code,label:`${v.code} — ${v.name} (${money(v.discount)})`}))} onChange={v=>persistDraftMeta({voucher:v||null,transferRef:''})}/>
                 {quoteError&&<Alert style={{marginTop:12}} type="error" message={quoteError} action={<Button size="small" disabled={locked} onClick={()=>{patch({voucher:null});reloadProducts()}}>Tải lại</Button>}/>}
                 <Divider/><div className="pos-total"><span>Tiền hàng</span><b>{actualQuote?money(actualQuote.subtotal):'—'}</b></div><div className="pos-total"><span>Giảm giá</span><b style={{color:'#16805c'}}>{actualQuote?money(actualQuote.discount):'—'}</b></div><div className="pos-total pos-grand"><span>Khách cần trả</span><b>{actualQuote?money(actualQuote.total):quoting?'Đang tính…':'—'}</b></div>
                 <div className="pos-label">Phương thức thanh toán</div><Radio.Group optionType="button" buttonStyle="solid" disabled={locked} value={draft.method} onChange={e=>patch({method:e.target.value,transferRef:''})} options={['Tiền mặt','Chuyển khoản']}/>
@@ -326,7 +441,7 @@ export default function BanHangTaiQuay() {
             <Button disabled={scanning} style={{marginTop:12}} onClick={()=>{setCameraError('');setCameraOn(v=>!v)}}>{cameraOn?'Tắt camera':'Mở camera'}</Button>
             {cameraOn&&<video ref={videoRef} autoPlay muted playsInline style={{width:'100%',maxHeight:260,marginTop:12}}/>}
             {cameraError&&<Alert style={{marginTop:12}} type="warning" title={cameraError}/>}
-            {scanMatches!==null&&<Table style={{marginTop:12}} size="small" rowKey="id" pagination={false} dataSource={scanMatches} locale={{emptyText:'Không tìm thấy sản phẩm'}} columns={[{title:'Sản phẩm',render:(_,p)=><><b>{p.ten}</b><div>{p.ma} · {p.mau} / {p.size}</div></>},{title:'Tồn',dataIndex:'ton'},{title:'Giá',render:(_,p)=>money(p.gia)},{title:'',render:(_,p)=><Button type="primary" disabled={locked||scanning} onClick={()=>{if(add(p))closeScan()}}>Thêm</Button>}]}/>}
+            {scanMatches!==null&&<Table style={{marginTop:12}} size="small" rowKey="id" pagination={false} dataSource={scanMatches} locale={{emptyText:'Không tìm thấy sản phẩm'}} columns={[{title:'Sản phẩm',render:(_,p)=><><b>{p.ten}</b><div>{p.ma} · {p.mau} / {p.size}</div></>},{title:'Tồn',dataIndex:'ton'},{title:'Giá',render:(_,p)=>money(p.gia)},{title:'',render:(_,p)=><Button type="primary" disabled={locked||scanning} onClick={async()=>{if(await add(p))closeScan()}}>Thêm</Button>}]}/>}
         </Modal>
         <Modal title="Cấu hình tài khoản nhận chuyển khoản" open={bankOpen} onCancel={()=>setBankOpen(false)} onOk={saveBank} okText="Lưu tài khoản" cancelText="Hủy">
             <Alert type="info" showIcon message="Cấu hình một lần trên trình duyệt này bằng tài khoản thật của cửa hàng."/>
@@ -335,7 +450,7 @@ export default function BanHangTaiQuay() {
             <p>Tên chủ tài khoản (hiển thị)</p><Input value={bankEdit.name} maxLength={100} onChange={e=>setBankEdit(b=>({...b,name:e.target.value}))}/>
         </Modal>
         <Modal title="Xác nhận thanh toán" open={confirm} onCancel={()=>{if(!busy)setConfirm(false)}} onOk={submit} confirmLoading={busy} okText="Xác nhận thanh toán" cancelText="Quay lại" okButtonProps={{disabled:!canPay&&!draft.pending}} maskClosable={!busy}>
-            <p>Khách hàng: {draft.customer?.ten||'Khách lẻ'}</p><p>Phương thức: {draft.method}</p><p>Số lượng: {draft.items.reduce((n,p)=>n+p.qty,0)}</p><p>Tổng tiền: <b>{money(actualQuote?.total??draft.pending?.expectedTotal)}</b></p><Alert type="info" message="Chỉ xác nhận khi đã nhận đủ tiền. Hóa đơn sẽ hoàn thành và tồn kho được cập nhật."/>
+            <p>Khách hàng: {draft.customer?.ten||'Khách lẻ'}</p><p>Phương thức: {draft.method}</p><p>Số lượng: {draft.items.reduce((n,p)=>n+p.qty,0)}</p><p>Tổng tiền: <b>{money(actualQuote?.total??draft.pending?.expectedTotal)}</b></p><Alert type="info" message="Chỉ xác nhận khi đã nhận đủ tiền. Hóa đơn sẽ hoàn thành."/>
         </Modal>
         <Modal title="Thanh toán thành công" open={!!receipt} onCancel={()=>setReceipt(null)} footer={<Space><Button onClick={()=>navigate('/admin/hoa-don')}>Quản lý hóa đơn</Button><Button icon={<PrinterOutlined/>} onClick={printReceipt}>In hóa đơn</Button><Button type="primary" onClick={()=>setReceipt(null)}>Tiếp tục bán</Button></Space>}><p>Mã hóa đơn: <b>{receipt?.code}</b></p><p>Tổng thanh toán: <b>{money(receipt?.total)}</b></p><Tag color="green">Đã hoàn thành · Đã thanh toán</Tag></Modal>
     </div>

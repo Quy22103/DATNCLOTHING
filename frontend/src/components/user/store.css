@@ -62,7 +62,7 @@
 
 
 
-    .facts { max-width: 1200px; margin: 36px auto 0; padding: 0 24px; display: grid; grid-template-columns: repeat(4, 1fr);
+    .facts { max-width: 1200px; margin: 36px auto 0; padding: 0 24px; display: grid; grid-template-columns: repeat(3, 1fr);
         border-top: 1px solid var(--line); border-bottom: 1px solid var(--line) }
     .fact { display: flex; gap: 14px; align-items: center; padding: 20px 20px 20px 0 }
     .fact + .fact { border-left: 1px solid var(--line); padding-left: 24px }
@@ -263,6 +263,26 @@
     .qty .qin { width: 44px; height: 28px; box-sizing: border-box; padding: 0; text-align: center; border: 1px solid #cfd4db; background: #fff; font-size: 14px; color: var(--ink) }
     .qty .qin:focus { border-color: var(--navy) }
     .qty.big { margin: 18px 0; display: flex }
+    .qrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px }
+    .qrow .qty { margin-top: 0 }
+    .del { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; background: #fff; color: var(--sale);
+        border: 1px solid #e3c4c6; font-size: 13px; cursor: pointer }
+    .del:hover { background: #fbeeee; border-color: var(--sale) }
+    .btn.danger { background: var(--sale); border-color: var(--sale) }
+    .btn.danger:hover:not(:disabled) { background: #861e23; border-color: #861e23 }
+
+    /* ---------- Hộp thoại xác nhận ---------- */
+    .cd-overlay { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 16px; background: rgba(20, 32, 46, .5) }
+    .cd-box { width: 100%; max-width: 460px; max-height: 90vh; overflow: auto; background: #fff; padding: 24px;
+        box-shadow: 0 20px 50px rgba(20, 32, 46, .28) }
+    .cd-title { margin: 0 0 10px; font-family: var(--serif); font-weight: 500; font-size: 24px; line-height: 1.2 }
+    .cd-body { font-size: 14px }
+    .cd-body p { margin: 0 0 10px }
+    .cd-sum { display: grid; gap: 8px; margin: 12px 0 }
+    .cd-sum div { display: grid; grid-template-columns: 92px 1fr; gap: 10px }
+    .cd-sum dt { color: var(--muted) }
+    .cd-sum dd { margin: 0 }
+    .cd-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px }
     .thumbs { display: flex; gap: 8px; margin-top: 10px }
     .tn { width: 64px; aspect-ratio: 3 / 4; object-fit: cover; cursor: pointer; border: 1px solid transparent; opacity: .75 }
     .tn.on { border-color: var(--ink); opacity: 1 }
@@ -394,8 +414,7 @@
         .logo { justify-self: center; font-size: 22px }
         .hero { grid-template-columns: 1fr; gap: 36px; padding-top: 36px }
         .facts { grid-template-columns: repeat(2, 1fr) }
-        .fact:nth-child(3) { border-left: 0; padding-left: 0 }
-        .fact:nth-child(n + 3) { border-top: 1px solid var(--line) }
+        .fact:nth-child(3) { grid-column: 1 / -1; border-left: 0; padding-left: 0; border-top: 1px solid var(--line) }
         .tiles { grid-template-columns: repeat(2, 1fr) }
         .foot-grid { grid-template-columns: 1fr 1fr }
     }

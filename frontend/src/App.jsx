@@ -36,6 +36,7 @@ import DoiMatKhau from './pages/user/DoiMatKhau'
 import DonHangCuaToi from './pages/user/DonHangCuaToi'
 import ChiTietDonHang from './pages/user/ChiTietDonHang'
 import ThanhToanQR from './pages/user/ThanhToanQR'
+import ThanhToanVnPayKetQua from './pages/user/ThanhToanVnPayKetQua'
 
 
 // Bọc một trang admin bằng kiểm tra vai trò, lấy danh sách vai trò từ auth/roles.js
@@ -54,6 +55,7 @@ export default function App() {
                 <Route path="/gio-hang" element={<GioHang />} />
                 <Route path="/thanh-toan" element={<ThanhToan />} />
                 <Route path="/thanh-toan-qr/:ma" element={<ThanhToanQR />} />
+                <Route path="/thanh-toan/vnpay-ket-qua" element={<ThanhToanVnPayKetQua />} />
                 <Route path="/dat-hang-thanh-cong/:ma" element={<DatHangThanhCong />} />
                 <Route path="/tai-khoan" element={<TaiKhoanLayout />}>
                     <Route index element={<HoSo />} />

@@ -4,7 +4,7 @@ import { App } from 'antd'
 import api from '../../api/axios'
 import { vnd } from '../../data/products'
 
-const POLL_MS = 4000
+const POLL_MS = 2000
 
 const mmss = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 
@@ -15,7 +15,6 @@ export default function ThanhToanQR() {
     const [d, setD] = useState(null)
     const [error, setError] = useState('')
     const [left, setLeft] = useState(0)
-    const [busy, setBusy] = useState(false)
     const done = useRef(false)
 
     const load = useCallback(async () => {
@@ -26,7 +25,7 @@ export default function ThanhToanQR() {
             setError('')
             if (data.daThanhToan && !done.current) {
                 done.current = true
-                navigate(`/dat-hang-thanh-cong/${ma}`, { replace: true, state: { tongTien: data.soTien, daThanhToan: true } })
+                navigate(`/dat-hang-thanh-cong/${ma}`, { replace: true, state: { tongTien: data.soTien, daThanhToan: true, giaLap: data.choPhepGiaLap } })
             }
             return data
         } catch (e) {
@@ -59,18 +58,6 @@ export default function ThanhToanQR() {
         }
     }
 
-    const giaLap = async () => {
-        setBusy(true)
-        try {
-            await api.post(`/user/thanh-toan/${ma}/gia-lap`)
-            await load()
-        } catch (e) {
-            message.error(e.response?.data?.message ?? 'Không giả lập được')
-        } finally {
-            setBusy(false)
-        }
-    }
-
     if (error && !d) {
         return (
             <div className="wrap">
@@ -85,44 +72,60 @@ export default function ThanhToanQR() {
 
     return (
         <div className="wrap">
-            <h1 className="page-title">Thanh toán bằng mã QR</h1>
+            <h1 className="page-title">Thanh toán bằng mã QR{d.choPhepGiaLap && <small style={{ fontSize: 12, fontWeight: 400, marginLeft: 12, color: '#666', letterSpacing: 0 }}>Kiểm thử</small>}</h1>
 
             {expired ? (
                 <div className="cancelled">
-                    Đơn hàng {d.maHoaDon} đã bị hủy vì quá hạn thanh toán. Nếu bạn đã chuyển tiền, vui lòng liên hệ cửa hàng để được hoàn tiền.
+                    {d.daHuy
+                        ? `Đơn hàng ${d.maHoaDon} đã bị hủy.${d.choPhepGiaLap ? '' : ' Nếu bạn đã chuyển tiền, vui lòng liên hệ cửa hàng để được kiểm tra hoàn tiền.'}`
+                        : 'Đã hết thời gian thanh toán. Vui lòng không chuyển tiền. Hệ thống đang kiểm tra trạng thái đơn hàng...'}
                     <p style={{ margin: '12px 0 0' }}><Link to="/san-pham" className="btn">Tiếp tục mua sắm</Link></p>
+                    <p><Link to={`/tai-khoan/don-hang/${d.maHoaDon}`} className="link">Xem đơn hàng</Link></p>
                 </div>
             ) : (
                 <div className="qr-grid">
                     <div className="qr-box">
+                        {d.choPhepGiaLap && <p style={{ fontSize: 20, fontWeight: 600, letterSpacing: 3, margin: '0 0 10px' }}>POLO HOUSE</p>}
                         <img src={d.qrUrl} alt={`Mã QR thanh toán đơn ${d.maHoaDon}`} width="300" height="300" />
-                        <p className="muted">Mở ứng dụng ngân hàng, chọn quét mã QR</p>
+                        {!d.choPhepGiaLap && <p className="muted">Mở ứng dụng ngân hàng, chọn quét mã QR</p>}
                         <p className="qr-timer">Mã hết hạn sau <b>{mmss(left)}</b></p>
-                        <p className="muted qr-wait">Đang chờ thanh toán... trang sẽ tự cập nhật khi nhận được tiền.</p>
+                        <p className="muted qr-wait">{d.choPhepGiaLap ? "Đang chờ thanh toán... trang sẽ tự động cập nhật khi xác nhận thành công." : "Đang chờ thanh toán... trang sẽ tự cập nhật khi nhận được tiền."}</p>
                     </div>
 
                     <div className="summary">
-                        <h2>Thông tin chuyển khoản</h2>
-                        <div className="srow"><span>Ngân hàng</span><b>{d.nganHang}</b></div>
-                        <div className="srow"><span>Chủ tài khoản</span><b>{d.chuTaiKhoan}</b></div>
-                        <div className="srow">
-                            <span>Số tài khoản</span>
-                            <span><b>{d.soTaiKhoan}</b> <button type="button" className="qr-copy" onClick={() => copy(d.soTaiKhoan, 'số tài khoản')}>Sao chép</button></span>
-                        </div>
-                        <div className="srow total">
-                            <span>Số tiền</span>
-                            <span>{vnd(d.soTien)} <button type="button" className="qr-copy" onClick={() => copy(String(d.soTien), 'số tiền')}>Sao chép</button></span>
-                        </div>
-                        <div className="srow">
-                            <span>Nội dung</span>
-                            <span><b>{d.noiDung}</b> <button type="button" className="qr-copy" onClick={() => copy(d.noiDung, 'nội dung')}>Sao chép</button></span>
-                        </div>
-                        <p className="warn">Vui lòng giữ nguyên số tiền và nội dung chuyển khoản để đơn được xác nhận tự động.</p>
+                        {d.choPhepGiaLap ? (
+                            <>
+                                <h2>Thông tin thanh toán</h2>
+                                <div className="srow"><span>Đơn vị bán hàng</span><b>POLO HOUSE</b></div>
+                                <div className="srow"><span>Phương thức thanh toán</span><b>Quét mã QR</b></div>
+                                <div className="srow"><span>Mã đơn hàng</span><b>{d.maHoaDon}</b></div>
+                                <div className="srow total"><span>Số tiền</span><b>{vnd(d.soTien)}</b></div>
+                                <div className="srow">
+                                    <span>Nội dung</span>
+                                    <span><b>{d.noiDung || d.maHoaDon}</b> <button type="button" className="qr-copy" onClick={() => copy(d.noiDung || d.maHoaDon, 'nội dung')}>Sao chép</button></span>
+                                </div>
+                                <div className="srow"><span>Trạng thái</span><b style={{ color: '#a14a06' }}>Chờ thanh toán</b></div>
+                            </>
+                        ) : (
+                            <>
+                                <h2>Thông tin chuyển khoản</h2>
+                                <div className="srow"><span>Ngân hàng</span><b>{d.nganHang}</b></div>
+                                <div className="srow"><span>Chủ tài khoản</span><b>{d.chuTaiKhoan}</b></div>
+                                <div className="srow">
+                                    <span>Số tài khoản</span>
+                                    <span><b>{d.soTaiKhoan}</b> <button type="button" className="qr-copy" onClick={() => copy(d.soTaiKhoan, 'số tài khoản')}>Sao chép</button></span>
+                                </div>
+                                <div className="srow total">
+                                    <span>Số tiền</span>
+                                    <span>{vnd(d.soTien)} <button type="button" className="qr-copy" onClick={() => copy(String(d.soTien), 'số tiền')}>Sao chép</button></span>
+                                </div>
+                                <div className="srow">
+                                    <span>Nội dung</span>
+                                    <span><b>{d.noiDung}</b> <button type="button" className="qr-copy" onClick={() => copy(d.noiDung, 'nội dung')}>Sao chép</button></span>
+                                </div>
+                                <p className="warn">Vui lòng giữ nguyên số tiền và nội dung chuyển khoản để đơn được xác nhận tự động.</p>
 
-                        {d.choPhepGiaLap && (
-                            <button type="button" className="btn ghost full" onClick={giaLap} disabled={busy} style={{ marginTop: 12 }}>
-                                {busy ? 'Đang xử lý...' : 'Giả lập đã thanh toán (chỉ để demo)'}
-                            </button>
+                            </>
                         )}
                         <p style={{ marginTop: 14 }}>
                             <Link to={`/tai-khoan/don-hang/${d.maHoaDon}`} className="link">Xem đơn hàng</Link>

@@ -320,8 +320,8 @@ export default function DotGiamGia() {
                 <Form form={form} layout="vertical">
                     <Row gutter={16}>
                         <Col span={6}>
-                            <Form.Item label="Mã đợt (Bỏ trống tự sinh)" name="maKhuyenMai">
-                                <Input placeholder="Tự động sinh..." disabled={!!editingRecord} />
+                            <Form.Item label="Mã đợt (Mã tự sinh)" name="maKhuyenMai">
+                                <Input placeholder="Tự động sinh..." disabled />
                             </Form.Item>
                         </Col>
                         <Col span={10}>

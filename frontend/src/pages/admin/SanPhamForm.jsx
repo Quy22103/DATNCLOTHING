@@ -199,7 +199,7 @@ export default function SanPhamForm() {
                                 <Form.Item label="Mã sản phẩm">
                                     {isEdit
                                         ? <Input value={productCode} readOnly />
-                                        : <Input value="Tự động sinh sau khi lưu" disabled />}
+                                        : <Input value="Tự động sinh" disabled />}
                                 </Form.Item>
                             </Col>
                             <Col xs={24} md={16}>
@@ -237,18 +237,48 @@ export default function SanPhamForm() {
                     <Row gutter={16}>
                         <Col xs={24} md={12}>
                             <div style={{ marginBottom: 6 }}>Màu sắc</div>
-                            <Select mode="multiple" style={{ width: '100%' }} placeholder="Chọn một hoặc nhiều màu"
-                                    value={colorIds} onChange={onColors}
-                                    options={dm.mauSac.map(m => ({
-                                        value: m.id,
-                                        label: <Space><span style={dot(m.maHex)} />{m.tenMau}</Space>,
-                                    }))} />
+                            <Select
+                                mode="multiple"
+                                showSearch
+                                style={{ width: '100%' }}
+                                placeholder="Chọn một hoặc nhiều màu"
+                                value={colorIds}
+                                onChange={onColors}
+                                filterOption={(input, option) => {
+                                    const color = dm.mauSac.find(m => m.id === option.value)
+                                    return color?.tenMau
+                                        ?.toLowerCase()
+                                        .includes(input.toLowerCase()) ?? false
+                                }}
+                                options={dm.mauSac.map(m => ({
+                                    value: m.id,
+                                    label: <Space>
+                                        <span style={dot(m.maHex)} />
+                                        {m.tenMau}
+                                    </Space>,
+                                }))}
+                            />
                         </Col>
                         <Col xs={24} md={12}>
                             <div style={{ marginBottom: 6 }}>Kích thước</div>
-                            <Select mode="multiple" style={{ width: '100%' }} placeholder="Chọn một hoặc nhiều size"
-                                    value={sizeIds} onChange={onSizes}
-                                    options={dm.kichThuoc.map(k => ({ value: k.id, label: k.tenKichThuoc }))} />
+                            <Select
+                                mode="multiple"
+                                showSearch
+                                style={{ width: '100%' }}
+                                placeholder="Chọn một hoặc nhiều size"
+                                value={sizeIds}
+                                onChange={onSizes}
+                                optionFilterProp="label"
+                                filterOption={(input, option) =>
+                                    String(option?.label ?? '')
+                                        .toLowerCase()
+                                        .includes(input.toLowerCase())
+                                }
+                                options={dm.kichThuoc.map(k => ({
+                                    value: k.id,
+                                    label: k.tenKichThuoc
+                                }))}
+                            />
                         </Col>
                     </Row>
 

@@ -278,8 +278,8 @@ export default function PhieuGiamGia() {
                 <Form form={form} layout="vertical">
                     <Row gutter={16}>
                         <Col span={8}>
-                            <Form.Item label="Mã phiếu (Bỏ trống tự sinh)" name="maGiamGia">
-                                <Input placeholder="Tự động sinh..." disabled={!!editingRecord} />
+                            <Form.Item label="Mã phiếu (Mã tự sinh)" name="maGiamGia">
+                                <Input placeholder="Tự động sinh..." disabled />
                             </Form.Item>
                         </Col>
                         <Col span={16}>

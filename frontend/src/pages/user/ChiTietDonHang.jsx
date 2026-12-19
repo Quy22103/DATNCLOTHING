@@ -24,6 +24,15 @@ export default function ChiTietDonHang() {
         return () => { ignore = true }
     }, [ma, tick])
 
+    const thanhToanVnPay = async () => {
+        try {
+            const { data } = await api.post(`/user/thanh-toan/${ma}/vnpay`)
+            window.location.assign(data.paymentUrl)
+        } catch (e) {
+            message.error(e.response?.data?.message ?? 'Không mở được cổng thanh toán VNPay')
+        }
+    }
+
     const huy = () => modal.confirm({
         title: 'Hủy đơn hàng này?',
         content: 'Đơn hàng sẽ bị hủy, sản phẩm được trả về kho và mã giảm giá (nếu có) được hoàn lại. Thao tác này không thể hoàn tác.',
@@ -61,7 +70,9 @@ export default function ChiTietDonHang() {
                 </div>
                 <div style={{ display: 'flex', gap: 10 }}>
                     {d.trangThaiThanhToan === 'Chờ thanh toán' && d.trangThai !== 'Đã hủy' && (
-                        <Link to={`/thanh-toan-qr/${d.maHoaDon}`} className="btn">Thanh toán bằng mã QR</Link>
+                        d.phuongThucThanhToan === 'Thanh toán VNPay'
+                            ? <button className="btn" onClick={thanhToanVnPay}>Thanh toán qua VNPay</button>
+                            : <Link to={`/thanh-toan-qr/${d.maHoaDon}`} className="btn">Thanh toán bằng mã QR</Link>
                     )}
                     {d.coTheHuy && <button className="btn ghost" onClick={huy}>Hủy đơn</button>}
                 </div>

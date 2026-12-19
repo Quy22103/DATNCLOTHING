@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Dropdown } from 'antd'
 import {
-    ShoppingOutlined, UserOutlined, SearchOutlined, CloseOutlined, MenuOutlined,
+    ShoppingOutlined, UserOutlined, SearchOutlined, CloseOutlined, MenuOutlined, DeleteOutlined,
 } from '@ant-design/icons'
 import { useCart } from '../../context/CartContext'
 import CartNotices from './CartNotices'
+import ConfirmRemove from './ConfirmRemove'
 import { useAuth } from '../../context/AuthContext'
 import { imgUrl, vnd } from '../../data/products'
 import ProductImage from './ProductImage'
@@ -36,6 +37,7 @@ export default function UserLayout() {
     const q = new URLSearchParams(location.search)
     const [menu, setMenu] = useState(false)
     const [kw, setKw] = useState('')
+    const [rm, setRm] = useState(null)      // món đang chờ xác nhận xóa: { id, d }
 
     const go = path => { setOpen(false); navigate(path) }
 
@@ -168,11 +170,16 @@ export default function UserLayout() {
                                 <div>{d.khaDung ? d.tenSanPham : 'Sản phẩm không còn được bán'}</div>
                                 {d.khaDung && <small className="muted">{d.mau.ten}, size {d.size}</small>}
                                 {d.khaDung && d.tonKho === 0 && <div className="warn">Đã hết hàng</div>}
-                                <div className="qty">
-                                    <button aria-label="Giảm" onClick={() => setQty(id, soLuong - 1)}>−</button>
-                                    <QtyInput value={soLuong} max={d.khaDung ? d.tonKho : soLuong} onChange={q => setQty(id, q)} />
-                                    <button aria-label="Tăng" disabled={d.khaDung && soLuong >= d.tonKho}
-                                            onClick={() => setQty(id, soLuong + 1)}>+</button>
+                                <div className="qrow">
+                                    <div className="qty">
+                                        <button aria-label="Giảm" onClick={() => (soLuong <= 1 ? setRm({ id, d }) : setQty(id, soLuong - 1))}>−</button>
+                                        <QtyInput value={soLuong} max={d.khaDung ? d.tonKho : soLuong} ten={d.khaDung ? `${d.tenSanPham} (${d.mau.ten} / ${d.size})` : ''} onChange={q => setQty(id, q)} />
+                                        <button aria-label="Tăng" disabled={d.khaDung && soLuong >= d.tonKho}
+                                                onClick={() => setQty(id, soLuong + 1)}>+</button>
+                                    </div>
+                                    <button type="button" className="del" aria-label="Xóa khỏi giỏ hàng" onClick={() => setRm({ id, d })}>
+                                        <DeleteOutlined /> Xóa
+                                    </button>
                                 </div>
                             </div>
                             <b>{d.khaDung ? vnd(d.giaBan * soLuong) : ''}</b>
@@ -189,6 +196,9 @@ export default function UserLayout() {
                     </div>
                 )}
             </aside>
+
+            {/* Hộp thoại xác nhận xóa: đặt NGOÀI khung giỏ hàng trượt để không bị lệch vị trí */}
+            <ConfirmRemove target={rm} onClose={() => setRm(null)} />
         </div>
     )
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { CarOutlined, SwapOutlined, WalletOutlined, ClockCircleOutlined } from '@ant-design/icons'
+import { CarOutlined, WalletOutlined, ClockCircleOutlined } from '@ant-design/icons'
 import { searchProducts } from '../../api/storeApi'
 import ProductCard from '../../components/user/ProductCard'
 import HeroSlider from '../../components/user/HeroSlider'
@@ -10,7 +10,6 @@ import Shirt from '../../components/user/Shirt'
 const FACTS = [
     { icon: <CarOutlined />, title: 'Miễn phí vận chuyển', sub: 'Cho đơn từ 500.000 ₫' },
     { icon: <ClockCircleOutlined />, title: 'Giao hàng 2 đến 4 ngày', sub: 'Toàn quốc' },
-    { icon: <SwapOutlined />, title: 'Đổi trả trong 7 ngày', sub: 'Liên hệ cửa hàng để được hỗ trợ' },
     { icon: <WalletOutlined />, title: 'Thanh toán khi nhận hàng', sub: 'Kiểm tra hàng rồi mới trả tiền' },
 ]
 

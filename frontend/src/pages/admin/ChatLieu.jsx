@@ -122,8 +122,12 @@ export default function ChatLieu() {
         <Modal title={editing ? 'Sửa chất liệu' : 'Thêm chất liệu'} open={open} onCancel={() => setOpen(false)}
                onOk={submit} confirmLoading={saving} okText="Lưu" cancelText="Hủy" destroyOnClose>
             <Form form={form} layout="vertical">
-                <Form.Item name="maChatLieu" label="Mã chất liệu" rules={[{ required:true, whitespace:true, message:'Vui lòng nhập mã chất liệu' }]}>
-                    <Input maxLength={50} /></Form.Item>
+                <Form.Item label="Mã chất liệu">
+                    <Input
+                        value={editing?.maChatLieu || 'Hệ thống tự động tạo mã khi lưu'}
+                        disabled
+                    />
+                </Form.Item>
                 <Form.Item name="tenChatLieu" label="Tên chất liệu" rules={[{ required:true, whitespace:true, message:'Vui lòng nhập tên chất liệu' }]}>
                     <Input maxLength={150} /></Form.Item>
                 <Form.Item name="moTa" label="Mô tả"><Input.TextArea rows={3} maxLength={255} showCount /></Form.Item>

@@ -34,6 +34,7 @@ export default function GioHang() {
                             </Link>
                             <div>
                                 <div>{d.khaDung ? d.tenSanPham : 'Sản phẩm không còn được bán'}</div>
+                                <div className="muted" style={{ overflowWrap: 'anywhere' }}>Mã sản phẩm chi tiết: {d.maAoChiTiet || '—'}</div>
                                 {d.khaDung && <small className="muted">{d.mau.ten} / {d.size}</small>}
                                 {d.khaDung && <div className="price">{vnd(d.giaBan)} {d.giaGoc > d.giaBan && <s>{vnd(d.giaGoc)}</s>}</div>}
                                 {d.khaDung && d.tonKho === 0 && <div className="warn">Đã hết hàng, vui lòng xóa khỏi giỏ</div>}

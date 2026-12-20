@@ -4,6 +4,7 @@ import com.example.datn.config.PaymentConfig;
 import com.example.datn.config.VnPayConfig;
 import com.example.datn.entity.HoaDon;
 import com.example.datn.repository.HoaDonRepository;
+import com.example.datn.repository.GiamGiaRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -34,6 +35,8 @@ public class VnPayService {
     private final PaymentConfig paymentCfg;
     private final HoaDonRepository hdRepo;
     private final DonHangKhachService donHangKhach;
+    private final TonKhoDonHangService tonKho;
+    private final GiamGiaRepository giamGia;
 
     /** Kết quả xử lý một lần VNPay gọi về (dùng chung cho IPN và trang kết quả). */
     public record KetQua(String rspCode, String rspMessage, String maHoaDon, long soTien,
@@ -101,16 +104,20 @@ public class VnPayService {
 
         String txnRef = params.getOrDefault("vnp_TxnRef", "");
         String ma = txnRef.contains("_") ? txnRef.substring(0, txnRef.indexOf('_')) : txnRef;
-        HoaDon h = hdRepo.findByMaHoaDon(ma).orElse(null);
+        // IPN, trình duyệt, xác nhận, hủy đơn và tác vụ hết hạn cùng khóa một hóa đơn.
+        HoaDon h = hdRepo.findByMaForUpdate(ma).orElse(null);
+        boolean vnpayThanhCong = "00".equals(params.get("vnp_ResponseCode"))
+                && "00".equals(params.get("vnp_TransactionStatus"));
         if (h == null) {
             // Chữ ký hợp lệ mà không có đơn => đơn đã bị hệ thống xóa vì quá hạn thanh toán.
-            if ("00".equals(params.get("vnp_ResponseCode")) && "00".equals(params.get("vnp_TransactionStatus"))) {
+            if (vnpayThanhCong) {
                 // Hiếm: tiền đã về nhưng đơn đã bị xóa. Cần đối soát và hoàn tiền thủ công trên cổng VNPay.
                 log.error("VNPay: nhận tiền cho đơn {} đã bị xóa (mã GD {}), cần hoàn tiền thủ công",
                         ma, params.get("vnp_TransactionNo"));
             }
             return new KetQua("01", "Order not found", ma, 0, false,
-                    "Đơn hàng đã bị hủy do quá hạn thanh toán", true, 0);
+                    vnpayThanhCong ? "Đơn đã hết hạn. Vui lòng liên hệ cửa hàng để đối soát và hoàn tiền."
+                            : "Đơn hàng đã bị hủy do quá hạn thanh toán", true, 0);
         }
         if (!ThanhToanService.VNPAY.equals(h.getPhuongThucThanhToan())) {
             return new KetQua("01", "Order not found", ma, 0, false, "Không tìm thấy đơn hàng");
@@ -119,18 +126,26 @@ public class VnPayService {
         long soTienDon = h.getTongTien().setScale(0, RoundingMode.HALF_UP).longValueExact();
         long soTienVnPay;
         try {
-            soTienVnPay = Long.parseLong(params.getOrDefault("vnp_Amount", "")) / 100;
+            soTienVnPay = Long.parseLong(params.getOrDefault("vnp_Amount", ""));
         } catch (NumberFormatException e) {
             return new KetQua("04", "Invalid amount", ma, soTienDon, false, "Số tiền không hợp lệ");
         }
-        if (soTienVnPay != soTienDon) {
-            log.warn("VNPay: đơn {} sai số tiền (VNPay {} / đơn {})", ma, soTienVnPay, soTienDon);
+        if (soTienVnPay != Math.multiplyExact(soTienDon, 100L)) {
+            log.warn("VNPay: đơn {} sai số tiền (VNPay {} / đơn {})", ma, soTienVnPay, soTienDon * 100);
             return new KetQua("04", "Invalid amount", ma, soTienDon, false, "Số tiền không khớp với đơn hàng");
         }
 
-        boolean vnpayThanhCong = "00".equals(params.get("vnp_ResponseCode"))
-                && "00".equals(params.get("vnp_TransactionStatus"));
+        if (!ThanhToanService.CHO_THANH_TOAN.equals(h.getTrangThaiThanhToan())) {
+            boolean daTra = ThanhToanService.DA_THANH_TOAN.equals(h.getTrangThaiThanhToan());
+            return new KetQua("02", "Order already confirmed", ma, soTienDon, daTra,
+                    daTra ? "Đơn hàng đã được thanh toán" : "Đơn đã hủy. Liên hệ cửa hàng để kiểm tra hoàn tiền.",
+                    DA_HUY.equals(h.getTrangThai()), 0);
+        }
         if (!vnpayThanhCong) {
+            if (DA_HUY.equals(h.getTrangThai())) {
+                return new KetQua("02", "Order already confirmed", ma, soTienDon, false,
+                        "Đơn hàng đã bị hủy", true, 0);
+            }
             // Khách hủy / sai thẻ / hết hạn. Nếu đơn đã quá hạn 5 phút thì xóa ngay (không chờ job quét)
             LocalDateTime han = h.getNgayTao().plusMinutes(paymentCfg.getExpireMinutes());
             long conLai = Math.max(0, Duration.between(LocalDateTime.now(), han).getSeconds());
@@ -146,23 +161,26 @@ public class VnPayService {
                     thongBaoLoi(params.get("vnp_ResponseCode")), false, conLai);
         }
 
-        // Đơn đã bị hủy (quá hạn) mà tiền vẫn về -> đánh dấu để cửa hàng hoàn tiền
-        String moi = DA_HUY.equals(h.getTrangThai()) ? ThanhToanService.CAN_HOAN_TIEN : ThanhToanService.DA_THANH_TOAN;
-        String maGd = "VNP" + params.getOrDefault("vnp_TransactionNo", "");
-        // Cập nhật có điều kiện: IPN và trang kết quả cùng gọi, chỉ lần đầu có tác dụng
-        int n = hdRepo.capNhatThanhToan(h.getId(), ThanhToanService.CHO_THANH_TOAN, moi, maGd, "VNPay");
-
-        HoaDon fresh = hdRepo.findById(h.getId()).orElse(h);
-        boolean daTra = ThanhToanService.DA_THANH_TOAN.equals(fresh.getTrangThaiThanhToan());
-        if (n == 0) {
-            return new KetQua("02", "Order already confirmed", ma, soTienDon, daTra,
-                    daTra ? "Đơn hàng đã được thanh toán" : "Đơn hàng không còn ở trạng thái chờ thanh toán");
+        h.setMaGiaoDich("VNP" + params.getOrDefault("vnp_TransactionNo", ""));
+        h.setPhuongThucThanhToanOnline("VNPay");
+        if (!DA_HUY.equals(h.getTrangThai())) {
+            var loi = tonKho.thuTruKho(h);
+            if (loi.isEmpty()) {
+                h.setTrangThaiThanhToan(ThanhToanService.DA_THANH_TOAN);
+                return new KetQua("00", "Confirm Success", ma, soTienDon, true, "Thanh toán thành công");
+            }
+            // Tiền đã về nhưng hàng không đủ. Không trừ một phần, không nhận lại thanh toán.
+            if (h.getGiamGia() != null) giamGia.hoanLuot(h.getGiamGia().getId());
+            h.setTrangThai(DA_HUY);
+            String ghiChu = "VNPay: " + loi.get() + ". Cần hoàn tiền. "
+                    + (h.getGhiChu() == null ? "" : h.getGhiChu());
+            h.setGhiChu(ghiChu.substring(0, Math.min(255, ghiChu.length())));
         }
-        if (ThanhToanService.CAN_HOAN_TIEN.equals(moi)) {
-            return new KetQua("00", "Confirm Success", ma, soTienDon, false,
-                    "Đơn hàng đã bị hủy do quá hạn, cửa hàng sẽ hoàn tiền cho bạn");
-        }
-        return new KetQua("00", "Confirm Success", ma, soTienDon, true, "Thanh toán thành công");
+        h.setTrangThaiThanhToan(ThanhToanService.CAN_HOAN_TIEN);
+        log.warn("VNPay: đơn {} đã hủy, cần hoàn tiền giao dịch {}", ma, h.getMaGiaoDich());
+        return new KetQua("00", "Confirm Success", ma, soTienDon, false,
+                "VNPay đã nhận tiền nhưng đơn đã hủy hoặc không đủ hàng. Vui lòng liên hệ cửa hàng để hoàn tiền.",
+                true, 0);
     }
 
     // ---------------- Ký và kiểm tra chữ ký ----------------

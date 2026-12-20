@@ -1,5 +1,4 @@
 package com.example.datn.controller;
-import com.example.datn.dto.CapNhatThongTinHoaDonRequest;
 import com.example.datn.dto.CapNhatTrangThaiHoaDonRequest;
 import com.example.datn.dto.HoaDonResponse;
 import com.example.datn.service.HoaDonAdminService;
@@ -51,14 +50,4 @@ public class HoaDonAdminController {
             return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
         }
     }
-
-    @PutMapping("/{id}/thong-tin")
-    public ResponseEntity<?> updateOrderInfo(@PathVariable Integer id, @RequestBody CapNhatThongTinHoaDonRequest req) {
-        try {
-            return ResponseEntity.ok(hoaDonAdminService.updateOrderInfo(id, req));
-        } catch (RuntimeException e) {
-            return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
-        }
-    }
-
 }

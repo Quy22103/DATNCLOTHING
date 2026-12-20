@@ -28,7 +28,7 @@ public class StoreProductService {
     public List<StoreProductResponse> getAll() {
         Map<Integer, List<Anh>> anh = anhRepo.findAllActive().stream()
                 .collect(Collectors.groupingBy(a -> a.getSanPham().getId()));
-        return group(repo.findAllActive(), anh);
+        return group(repo.findAllInStock(), anh);
     }
 
     @Transactional(readOnly = true)

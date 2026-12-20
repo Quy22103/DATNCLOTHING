@@ -28,12 +28,19 @@ public class DonHangKhachService {
     private static final String DA_HUY = "Đã hủy";
     private static final String DA_THANH_TOAN = "Đã thanh toán";
     private static final String DA_HOAN_TIEN = "Đã hoàn tiền";
-    private static final String GHI_CHU_HUY = "Khách hủy đơn";
+    static final String GHI_CHU_HUY = "Khách hủy đơn. Lý do: ";
+    private static final List<String> LY_DO_HUY = List.of(
+            "Tôi đặt nhầm sản phẩm, màu sắc hoặc kích cỡ",
+            "Tôi muốn thay đổi địa chỉ hoặc số điện thoại nhận hàng",
+            "Tôi muốn thay đổi phương thức thanh toán",
+            "Tôi đã đặt trùng đơn",
+            "Tôi không còn nhu cầu mua hàng"
+    );
     private static final String GHI_CHU_QUA_HAN = "Quá hạn thanh toán QR";
 
     private final HoaDonRepository hdRepo;
     private final HoaDonChiTietRepository ctRepo;
-    private final SanPhamChiTietRepository spctRepo;
+    private final TonKhoDonHangService tonKho;
     private final GiamGiaRepository ggRepo;
     private final AnhRepository anhRepo;
 
@@ -68,7 +75,7 @@ public class DonHangKhachService {
             SanPhamChiTiet v = c.getSanPhamChiTiet();
             BigDecimal gia = c.getDonGia() == null ? BigDecimal.ZERO : c.getDonGia();
             return new DonHangChiTietResponse.Dong(
-                    v.getSanPham().getId(), v.getSanPham().getTenAo(),
+                    v.getSanPham().getId(), v.getSanPham().getTenAo(), v.getMaAoChiTiet(),
                     v.getMauSac().getMaMau(), v.getMauSac().getTenMau(),
                     v.getMauSac().getMaHex() != null ? v.getMauSac().getMaHex() : "#cccccc",
                     v.getKichThuoc().getTenKichThuoc(),
@@ -81,14 +88,27 @@ public class DonHangKhachService {
                 h.getPhuongThucThanhToan(), h.getTenNguoiNhan(), h.getSdtNguoiNhan(), h.getDiaChiGiaoHang(),
                 h.getGhiChu(), h.getTienTruocGiam(), h.getTienGiamGia(), h.getPhiGiaoHang(), h.getTongTien(),
                 h.getGiamGia() == null ? null : h.getGiamGia().getMaGiamGia(),
-                CHO_XAC_NHAN.equals(h.getTrangThai()), dong);
+                CHO_XAC_NHAN.equals(h.getTrangThai()),
+                CHO_XAC_NHAN.equals(h.getTrangThai()) ? LY_DO_HUY : List.of(), dong);
     }
 
     @Transactional
-    public void huy(Integer idKh, String ma) {
+    public void huy(Integer idKh, String ma, String lyDo, String lyDoKhac) {
+        String noiDung;
+        if ("Khác".equals(lyDo)) {
+            noiDung = lyDoKhac == null ? "" : lyDoKhac.replaceAll("(?U)\\s+", " ").strip();
+            if (noiDung.isBlank() || noiDung.length() > 180) {
+                throw new IllegalArgumentException("Vui lòng nhập lý do hủy đơn (tối đa 180 ký tự)");
+            }
+        } else {
+            if (lyDo == null || !LY_DO_HUY.contains(lyDo)) {
+                throw new IllegalArgumentException("Vui lòng chọn lý do hủy đơn");
+            }
+            noiDung = lyDo;
+        }
         HoaDon h = hdRepo.findByMaAndKhachForUpdate(ma, idKh)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy đơn hàng"));
-        huyDon(h, GHI_CHU_HUY);
+        huyDon(h, GHI_CHU_HUY + noiDung);
     }
 
     // Tự động hủy đơn QR chưa thanh toán sau thời hạn. Trả về false nếu đơn đã được xử lý trước đó.
@@ -105,9 +125,7 @@ public class DonHangKhachService {
         return true;
     }
 
-    // Đơn VNPay quá hạn thanh toán: KHÔNG giữ lại trong hóa đơn. Hoàn kho + hoàn lượt mã giảm giá
-    // rồi xóa hẳn hóa đơn cùng chi tiết. Trả về false nếu đơn đã được xử lý trước đó
-    // (khách vừa thanh toán, admin vừa xác nhận, hoặc chưa tới hạn).
+    // Xóa đơn VNPay quá hạn. Chỉ đơn tạo bằng bản cũ mới có hàng đã giữ.
     @Transactional
     public boolean xoaQuaHanVnPay(Integer idDon, LocalDateTime han) {
         HoaDon h = hdRepo.findByIdForUpdate(idDon).orElse(null);
@@ -119,85 +137,28 @@ public class DonHangKhachService {
 
         // Đọc hết dữ liệu cần dùng TRƯỚC khi chạy các lệnh xóa/cập nhật (chúng làm sạch bộ nhớ đệm Hibernate)
         Integer idMa = h.getGiamGia() == null ? null : h.getGiamGia().getId();
-        List<int[]> hoan = ctRepo.findByOrderIds(List.of(idDon)).stream()
-                .map(c -> new int[]{c.getSanPhamChiTiet().getId(), c.getSoLuong()})
-                .sorted(Comparator.comparingInt(a -> a[0]))        // thứ tự mã tăng dần, tránh khóa chéo
-                .toList();
-
+        tonKho.hoanNeuDaTru(h);
         ctRepo.xoaTheoHoaDon(idDon);
         if (hdRepo.xoaNeuChoThanhToan(idDon, ThanhToanService.CHO_THANH_TOAN) == 0) {
             // Ném lỗi để rollback cả việc xóa chi tiết ở trên
             throw new IllegalStateException("Đơn " + idDon + " không còn ở trạng thái chờ thanh toán");
         }
-        for (int[] x : hoan) {
-            if (spctRepo.hoanKho(x[0], x[1]) != 1) {
-                throw new IllegalStateException("Không hoàn được tồn kho biến thể " + x[0]);
-            }
-        }
         if (idMa != null) ggRepo.hoanLuot(idMa);
         return true;
     }
 
-    // Nhân viên hủy đơn: hoàn kho đúng 1 lần, dùng cho đơn "Chờ xác nhận" và "Đã xác nhận"
-    @Transactional
-    public void huyBoiNhanVien(Integer idDon, String lyDo) {
-        HoaDon h = hdRepo.findByIdForUpdate(idDon).orElseThrow(() -> new RuntimeException("Không tìm thấy đơn hàng"));
-
-        // Đọc hết dữ liệu cần dùng TRƯỚC khi chạy lệnh cập nhật (lệnh đó làm sạch bộ nhớ đệm của Hibernate)
-        Integer idMa = h.getGiamGia() == null ? null : h.getGiamGia().getId();
-        List<int[]> hoan = ctRepo.findByOrderIds(List.of(idDon)).stream()
-                .map(c -> new int[]{c.getSanPhamChiTiet().getId(), c.getSoLuong()})
-                .sorted(Comparator.comparingInt(a -> a[0]))        // thứ tự mã tăng dần, tránh khóa chéo
-                .toList();
-        String trangThaiHienTai = h.getTrangThai();
-
-        int n = hdRepo.doiTrangThai(idDon, CHO_XAC_NHAN, DA_HUY);
-        if (n == 0) n = hdRepo.doiTrangThai(idDon, "Đã xác nhận", DA_HUY);
-        if (n == 0) {
-            throw new RuntimeException("Đơn hàng đang ở trạng thái \"" + trangThaiHienTai + "\" nên không thể hủy");
-        }
-
-        for (int[] x : hoan) {
-            if (spctRepo.hoanKho(x[0], x[1]) != 1) {
-                throw new IllegalStateException("Không hoàn được tồn kho biến thể " + x[0]);
-            }
-        }
-        if (idMa != null) ggRepo.hoanLuot(idMa);
-
-        HoaDon fresh = hdRepo.findById(idDon).orElseThrow();
-        fresh.setGhiChu(noiGhiChu(fresh.getGhiChu(), lyDo));
-        if (DA_THANH_TOAN.equals(fresh.getTrangThaiThanhToan())) fresh.setTrangThaiThanhToan(DA_HOAN_TIEN);
-        hdRepo.save(fresh);
-    }
-
     private void huyDon(HoaDon h, String lyDo) {
-
-        // Đọc hết dữ liệu cần dùng TRƯỚC khi chạy lệnh cập nhật (lệnh đó làm sạch bộ nhớ đệm của Hibernate)
-        Integer idDon = h.getId();
-        Integer idMa = h.getGiamGia() == null ? null : h.getGiamGia().getId();
-        List<int[]> hoan = ctRepo.findByOrderIds(List.of(idDon)).stream()
-                .map(c -> new int[]{c.getSanPhamChiTiet().getId(), c.getSoLuong()})
-                .sorted(Comparator.comparingInt(a -> a[0]))        // thứ tự mã tăng dần, tránh khóa chéo
-                .toList();
-        String trangThaiHienTai = h.getTrangThai();
-
-        // Chỉ hủy khi đơn VẪN đang "Chờ xác nhận". Nếu admin vừa xác nhận thì lệnh này trả về 0.
-        if (hdRepo.doiTrangThai(idDon, CHO_XAC_NHAN, DA_HUY) == 0) {
-            throw new RuntimeException("Đơn hàng đang ở trạng thái \"" + trangThaiHienTai
-                    + "\" nên không thể hủy. Vui lòng liên hệ cửa hàng.");
+        if (!CHO_XAC_NHAN.equals(h.getTrangThai())) {
+            throw new RuntimeException("Không thể hủy đơn đang ở trạng thái " + h.getTrangThai());
         }
-
-        for (int[] x : hoan) {
-            if (spctRepo.hoanKho(x[0], x[1]) != 1) {
-                throw new IllegalStateException("Không hoàn được tồn kho biến thể " + x[0]);
-            }
+        tonKho.hoanNeuDaTru(h);
+        if (h.getGiamGia() != null) ggRepo.hoanLuot(h.getGiamGia().getId());
+        h.setTrangThai(DA_HUY);
+        h.setGhiChu(noiGhiChu(h.getGhiChu(), lyDo));
+        if (DA_THANH_TOAN.equals(h.getTrangThaiThanhToan())) {
+            h.setTrangThaiThanhToan(ThanhToanService.VNPAY.equals(h.getPhuongThucThanhToan())
+                    ? ThanhToanService.CAN_HOAN_TIEN : DA_HOAN_TIEN);
         }
-        if (idMa != null) ggRepo.hoanLuot(idMa);
-
-        HoaDon fresh = hdRepo.findById(idDon).orElseThrow();
-        fresh.setGhiChu(noiGhiChu(fresh.getGhiChu(), lyDo));
-        if (DA_THANH_TOAN.equals(fresh.getTrangThaiThanhToan())) fresh.setTrangThaiThanhToan(DA_HOAN_TIEN);
-        hdRepo.save(fresh);
     }
 
     // ---------------------------------------------------------------
@@ -217,7 +178,8 @@ public class DonHangKhachService {
             anh = pickImage(images.getOrDefault(v.getSanPham().getId(), List.of()), v.getMauSac().getId());
         }
         return new DonHangTomTat(h.getMaHoaDon(), h.getNgayTao(), h.getTrangThai(), h.getTrangThaiThanhToan(),
-                h.getTongTien(), soSanPham, lines.size(), ten, hex, anh);
+                h.getTongTien(), soSanPham, lines.size(), ten, hex, anh,
+                lines.stream().map(DonHangTomTat.Dong::from).toList());
     }
 
     private Map<Integer, List<Anh>> anhOf(List<HoaDonChiTiet> lines) {
@@ -238,7 +200,8 @@ public class DonHangKhachService {
     // Ghi chú tối đa 255 ký tự: cắt phần ghi chú cũ, giữ nguyên dòng "Khách hủy đơn"
     private String noiGhiChu(String cu, String lyDo) {
         if (cu == null || cu.isBlank()) return lyDo;
-        int keep = 255 - lyDo.length() - 3;
-        return cu.substring(0, Math.min(cu.length(), keep)) + " | " + lyDo;
+        int keep = Math.min(cu.length(), 255 - lyDo.length() - 1);
+        if (keep > 0 && Character.isHighSurrogate(cu.charAt(keep - 1))) keep--;
+        return cu.substring(0, keep) + "\n" + lyDo;
     }
 }

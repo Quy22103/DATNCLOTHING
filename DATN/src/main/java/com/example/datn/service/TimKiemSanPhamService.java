@@ -40,7 +40,7 @@ public class TimKiemSanPhamService {
     @Transactional(readOnly = true)
     public PageResponse<StoreProductResponse> tim(
             String q, List<Integer> mau, List<Integer> kichCo, List<Integer> chatLieu,
-            BigDecimal giaTu, BigDecimal giaDen, boolean conHang, boolean khuyenMai,
+            BigDecimal giaTu, BigDecimal giaDen, boolean khuyenMai,
             String sapXep, int trang, int kichThuoc) {
 
         // 1) Lọc biến thể bằng SQL
@@ -52,7 +52,7 @@ public class TimKiemSanPhamService {
                   join fetch v.kichThuoc k
                   left join fetch v.chatLieu cl
                   left join fetch v.khuyenMai km
-                where v.trangThai = true and sp.trangThai = true
+                where v.trangThai = true and sp.trangThai = true and v.soLuong > 0
                 """);
         Map<String, Object> params = new HashMap<>();
 
@@ -64,7 +64,6 @@ public class TimKiemSanPhamService {
         if (!matIds.isEmpty()) { jpql.append(" and cl.id in :chatLieu"); params.put("chatLieu", matIds); }
         if (giaTu != null) { jpql.append(" and v.giaBan >= :giaTu"); params.put("giaTu", giaTu); }
         if (giaDen != null) { jpql.append(" and v.giaBan <= :giaDen"); params.put("giaDen", giaDen); }
-        if (conHang) jpql.append(" and v.soLuong > 0");
         if (khuyenMai) jpql.append(" and km is not null and km.trangThai = true"
                 + " and km.ngayBatDau <= current_date and km.ngayKetThuc >= current_date"
                 + " and km.phanTramGiam > 0");
@@ -146,7 +145,7 @@ public class TimKiemSanPhamService {
         Map<Integer, BoLocResponse.Opt> materials = new TreeMap<>();
         BigDecimal min = null, max = null;
 
-        for (SanPhamChiTiet v : ctRepo.findAllActive()) {
+        for (SanPhamChiTiet v : ctRepo.findAllInStock()) {
             MauSac m = v.getMauSac();
             colors.putIfAbsent(m.getId(), new BoLocResponse.MauOpt(
                     m.getId(), m.getMaMau(), m.getTenMau(), m.getMaHex() != null ? m.getMaHex() : "#cccccc"));

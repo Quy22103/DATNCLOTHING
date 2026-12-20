@@ -91,7 +91,7 @@ public class ThongKeService {
         // 2. Lấy hóa đơn trong kỳ.
         // Phiếu POS đang giữ hàng không phải giao dịch đã bán nên loại khỏi thống kê.
         // Đơn hủy thông thường và đơn đã hoàn tiền không được cộng vào doanh thu/KPI bán hàng.
-        // Riêng đơn giao thất bại có ghi chú "Giao hàng thất bại - hoàn tồn kho"
+        // Đơn giao thất bại
         // được thống kê riêng ở KPI "Đơn hoàn trả".
         List<HoaDon> allOrders = hoaDonRepository.findAll().stream()
                 .filter(h -> !isPosHoldDraft(h))
@@ -103,7 +103,7 @@ public class ThongKeService {
                 .toList();
 
         List<HoaDon> returnedOrders = sourceOrders.stream()
-                .filter(this::isReturnedOrder)
+                .filter(HoaDonAdminService::laDonHoanTra)
                 .toList();
 
         List<HoaDon> periodOrders = sourceOrders.stream()
@@ -240,19 +240,6 @@ public class ThongKeService {
                 && h.getMaHoaDon() != null
                 && h.getMaHoaDon().startsWith("POS")
                 && !TT_HOAN_THANH.equals(h.getTrangThai());
-    }
-
-    /**
-     * Trong mô hình hiện tại đơn giao thất bại vẫn có trạng thái "Đã hủy".
-     * Phân biệt đơn hoàn trả bằng nội dung lịch sử do HoaDonAdminService ghi lại.
-     */
-    private boolean isReturnedOrder(HoaDon h) {
-        if (!TT_DA_HUY.equals(h.getTrangThai()) || h.getGhiChu() == null) {
-            return false;
-        }
-        String history = h.getGhiChu().toLowerCase(Locale.ROOT);
-        return history.contains("giao hàng thất bại")
-                || history.contains("giao thất bại");
     }
 
     /** Lọc các đơn hợp lệ dùng cho widget nhanh hôm nay và số đơn chờ xử lý. */

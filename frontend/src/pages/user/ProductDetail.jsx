@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { App, Modal, Table } from 'antd'
-import { CarOutlined, SwapOutlined, WalletOutlined } from '@ant-design/icons'
+import { CarOutlined, WalletOutlined } from '@ant-design/icons'
 import { fetchProduct, searchProducts } from '../../api/storeApi'
 import { colorsOf, imagesFor, vnd } from '../../data/products'
 import { useCart } from '../../context/CartContext'
@@ -140,7 +140,6 @@ function ProductView({ sp }) {
 
                     <div className="benefits">
                         <div><CarOutlined /> Miễn phí vận chuyển cho đơn từ 500.000 ₫</div>
-                        <div><SwapOutlined /> Đổi trả trong 7 ngày</div>
                         <div><WalletOutlined /> Thanh toán khi nhận hàng</div>
                     </div>
 
@@ -148,8 +147,8 @@ function ProductView({ sp }) {
                     <details><summary>Chất liệu và bảo quản</summary>
                         <p>{sp.chatLieu}. Giặt máy nước lạnh, không dùng chất tẩy, phơi trong bóng râm.</p>
                     </details>
-                    <details><summary>Giao hàng và đổi trả</summary>
-                        <p>Giao hàng toàn quốc trong 2 đến 4 ngày. Đổi trả trong 7 ngày kể từ khi nhận hàng.</p>
+                    <details><summary>Giao hàng</summary>
+                        <p>Giao hàng toàn quốc trong 2 đến 4 ngày.</p>
                     </details>
                 </div>
             </div>

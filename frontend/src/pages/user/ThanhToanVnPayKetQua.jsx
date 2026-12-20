@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import api from '../../api/axios'
 import { vnd } from '../../data/products'
 
-const REDIRECT_MS = 3000      // sau khi báo đơn bị hủy, tự về trang chủ
 const RECHECK_MS = 2000       // hết giờ mà server chưa xóa đơn thì hỏi lại mỗi 2 giây
 
 const mmss = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
@@ -51,13 +50,6 @@ export default function ThanhToanVnPayKetQua() {
         })
     }, [thanhCong, kq, navigate])
 
-    // Đơn đã bị hủy (quá 5 phút chưa thanh toán) -> tự về trang chủ
-    useEffect(() => {
-        if (!daHuy) return
-        const t = setTimeout(() => navigate('/', { replace: true }), REDIRECT_MS)
-        return () => clearTimeout(t)
-    }, [daHuy, navigate])
-
     // Đồng hồ đếm ngược thời gian còn lại để thanh toán lại
     useEffect(() => {
         if (!choThanhToan || !conGio) return
@@ -101,9 +93,9 @@ export default function ThanhToanVnPayKetQua() {
             <div className="wrap">
                 <h1 className="page-title">Đơn hàng đã bị hủy</h1>
                 <div className="cancelled">
-                    {kq.maHoaDon ? `Đơn hàng ${kq.maHoaDon} ` : 'Đơn hàng '}đã bị hủy vì quá 5 phút chưa thanh toán.
-                    Sản phẩm đã được trả lại kho. Đang chuyển về trang chủ...
-                    <p style={{ margin: '12px 0 0' }}><Link to="/" className="btn">Về trang chủ ngay</Link></p>
+                    {kq.maHoaDon && <p>Mã đơn hàng <b>{kq.maHoaDon}</b></p>}
+                    <p>{kq.thongBao}</p>
+                    <p style={{ margin: '12px 0 0' }}><Link to="/tai-khoan/don-hang" className="btn">Đơn hàng của tôi</Link></p>
                 </div>
             </div>
         )

@@ -1,6 +1,8 @@
 package com.example.datn.service;
 
 import com.example.datn.dto.KhachHangChiTietResponse;
+import com.example.datn.dto.DonHangTomTat;
+import com.example.datn.repository.HoaDonChiTietRepository;
 import com.example.datn.dto.KhachHangRequest;
 import com.example.datn.dto.KhachHangResponse;
 import com.example.datn.dto.KhachHangTaoRequest;
@@ -32,6 +34,7 @@ public class KhachHangService {
     private final KhachHangRepository repo;
     private final DiaChiRepository diaChiRepo;
     private final PasswordEncoder encoder;
+    private final HoaDonChiTietRepository chiTietRepo;
 
     @Transactional(readOnly = true)
     public List<KhachHangResponse> getAll() {
@@ -52,9 +55,15 @@ public class KhachHangService {
                 .map(d -> new KhachHangChiTietResponse.DiaChiInfo(d.getId(), fullAddress(d), d.getMacDinh()))
                 .toList();
 
-        List<KhachHangChiTietResponse.DonInfo> don = repo.donGanDay(id).stream()
+        var recent = repo.donGanDay(id);
+        var ids = recent.stream().map(KhachHangRepository.DonGanDay::getId).toList();
+        Map<Integer, List<DonHangTomTat.Dong>> lines = ids.isEmpty() ? Map.of() :
+                chiTietRepo.findByOrderIds(ids).stream().collect(Collectors.groupingBy(
+                        line -> line.getHoaDon().getId(),
+                        Collectors.mapping(DonHangTomTat.Dong::from, Collectors.toList())));
+        List<KhachHangChiTietResponse.DonInfo> don = recent.stream()
                 .map(d -> new KhachHangChiTietResponse.DonInfo(
-                        d.getMaHoaDon(), d.getNgayTao(), d.getTongTien(), d.getTrangThai()))
+                        d.getMaHoaDon(), d.getNgayTao(), d.getTongTien(), d.getTrangThai(), lines.getOrDefault(d.getId(), List.of())))
                 .toList();
 
         return new KhachHangChiTietResponse(toResponse(k, stat), diaChi, don);

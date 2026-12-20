@@ -223,10 +223,10 @@ export default function BanHangTaiQuay() {
             const variants = qr ? catalog.filter(p => String(p.id) === qr[1]) : catalog.filter(p => normalizeCode(p.ma) === code)
             const matches = qr || variants.length || code.startsWith('polo:var:') ? variants : catalog.filter(p => normalizeCode(p.maSP) === code)
             resetFilters(); setScanMatches(matches); setScanCode(String(raw).trim())
-            // The encoded ID is never a search keyword; use the actual SKU for display.
+            // The encoded ID is never a search keyword; use the actual product detail code for display.
             setKeyword(qr && matches.length === 1 ? String(matches[0].ma || matches[0].maSP || '') : qr ? '' : String(raw).trim())
             if (!matches.length) { message.warning('Không tìm thấy biến thể đang kinh doanh hoặc mã không hợp lệ'); return }
-            if (variants.length > 1) { message.warning('Mã SKU trùng, vui lòng chọn đúng biến thể hoặc quét QR riêng của biến thể'); return }
+            if (variants.length > 1) { message.warning('Mã sản phẩm chi tiết trùng, vui lòng chọn đúng biến thể hoặc quét QR riêng của biến thể'); return }
             if (variants.length === 1) {
                 const p = variants[0]
                 if (Number(p.ton) <= 0) { message.warning(`Sản phẩm ${p.ten} (${p.mau} / ${p.size}) đã hết tồn kho`); return }
@@ -382,7 +382,7 @@ export default function BanHangTaiQuay() {
         const doc=w.document; doc.title='Hóa đơn '+receipt.code
         const line=(s,tag='p')=>{const el=doc.createElement(tag);el.textContent=s;doc.body.appendChild(el)}
         line('POLO HOUSE','h2'); line('HÓA ĐƠN BÁN HÀNG','h3'); line(receipt.code); line(receipt.detail.tenKhachHang||'Khách lẻ');
-        for(const p of receipt.detail.chiTietList||[]) line(`${p.tenAo||p.maAoChiTiet} × ${p.soLuong} — ${money(p.donGia*p.soLuong)}`)
+        for(const p of receipt.detail.chiTietList||[]) line(`${p.tenAo} (Mã sản phẩm chi tiết: ${p.maAoChiTiet || "—"}) × ${p.soLuong} — ${money(p.donGia*p.soLuong)}`)
         line('Giảm giá: '+money(receipt.detail.tienGiamGia));line('Tổng thanh toán: '+money(receipt.total),'h3');line('Cảm ơn quý khách!');w.print()
     }
     return <div className="polo-pos">
@@ -409,17 +409,17 @@ export default function BanHangTaiQuay() {
         {draft.pending && <Alert type="warning" showIcon message="Giao dịch chưa nhận được phản hồi. Không tạo lại hóa đơn; hãy thử xác nhận lại bằng cùng mã yêu cầu." action={<Button loading={busy} onClick={submit}>Xác nhận lại</Button>}/>}
         <Row gutter={[16,16]}>
             <Col xs={24} xl={14}><Card title="Danh sách sản phẩm" extra={<Button icon={<ReloadOutlined/>} loading={loading} onClick={reloadProducts}>Tải lại</Button>}>
-                <Space.Compact style={{width:'100%',marginBottom:12}}><Input value={keyword} onChange={e=>setKeyword(e.target.value)} onPressEnter={()=>{if(keyword.trim())setPage(1)}} placeholder="Tên, mã sản phẩm hoặc mã biến thể"/><Button icon={<BarcodeOutlined/>} onClick={openScan} disabled={locked}>Quét mã</Button></Space.Compact>
+                <Space.Compact style={{width:'100%',marginBottom:12}}><Input value={keyword} onChange={e=>setKeyword(e.target.value)} onPressEnter={()=>{if(keyword.trim())setPage(1)}} placeholder="Tên, mã sản phẩm hoặc mã sản phẩm chi tiết"/><Button icon={<BarcodeOutlined/>} onClick={openScan} disabled={locked}>Quét mã</Button></Space.Compact>
                 <Row gutter={[8,8]} style={{marginBottom:12}}>{[[category,setCategory,'Danh mục','danhMuc'],[brand,setBrand,'Thương hiệu','thuongHieu'],[color,setColor,'Màu sắc','mau'],[size,setSize,'Kích cỡ','size']].map(([v,set,label,k])=><Col span={12} md={6} key={k}><Select style={{width:'100%'}} allowClear value={v} onChange={set} placeholder={label} options={opts(k)}/></Col>)}</Row>
                 <Table rowKey="id" size="small" loading={loading} dataSource={filtered} pagination={{current:page,onChange:setPage,pageSize:8,showSizeChanger:false}} columns={[
-                    {title:'Sản phẩm',render:(_,p)=><Space>{p.anh?<img className="pos-img" src={imageUrl(p.anh)} alt=""/>:<div className="pos-img pos-placeholder"><ShoppingCartOutlined/></div>}<div><b>{p.ten}</b><div className="pos-muted">{p.ma} · {p.mau} / {p.size}</div><div className="pos-muted">{p.danhMuc}</div></div></Space>},
+                    {title:'Sản phẩm',render:(_,p)=><Space>{p.anh?<img className="pos-img" src={imageUrl(p.anh)} alt=""/>:<div className="pos-img pos-placeholder"><ShoppingCartOutlined/></div>}<div><b>{p.ten}</b><div className="pos-muted">Mã sản phẩm chi tiết: {p.ma || "—"} · {p.mau} / {p.size}</div><div className="pos-muted">{p.danhMuc}</div></div></Space>},
                     {title:'Giá bán',render:(_,p)=><><b>{money(p.gia)}</b>{p.giaGoc>p.gia&&<div><Typography.Text delete type="secondary">{money(p.giaGoc)}</Typography.Text></div>}</>},
                     {title:'Tồn',render:(_,p)=><Tag color={p.ton?'green':'red'}>{p.ton}</Tag>},
                     {title:'',render:(_,p)=><Button type="primary" icon={<PlusOutlined/>} disabled={locked} onClick={()=>add(p)}/>}
                 ]}/></Card></Col>
             <Col xs={24} xl={10}><Card title={<Space><ShoppingCartOutlined/>Giỏ hàng <Tag>{draft.items.reduce((n,p)=>n+p.qty,0)} SP</Tag></Space>}>
                 <Table rowKey="id" size="small" pagination={false} dataSource={draft.items} locale={{emptyText:'Chưa có sản phẩm'}} columns={[
-                    {title:'Sản phẩm',render:(_,p)=><><b>{p.ten}</b><div className="pos-muted">{p.mau} / {p.size}</div></>},
+                    {title:'Sản phẩm',render:(_,p)=><><b>{p.ten}</b><div className="pos-muted">Mã sản phẩm chi tiết: {p.ma || "—"}</div><div className="pos-muted">{p.mau} / {p.size}</div></>},
                     {title:'SL',render:(_,p)=><PosQuantity key={`${draft.id}-${p.id}`} quantity={p.qty} disabled={locked} onCommit={v=>changeQty(p,v)}/>},
                     {title:'Tạm tính',render:(_,p)=>money((products.find(x=>x.id===p.id)?.gia??p.gia)*p.qty)},
                     {title:'',render:(_,p)=><Button type="text" danger icon={<DeleteOutlined/>} disabled={locked} aria-label="Xóa sản phẩm khỏi giỏ hàng" onClick={()=>confirmRemoveItem(p)}/>}
@@ -436,12 +436,12 @@ export default function BanHangTaiQuay() {
             </Card></Col>
         </Row>
         <Modal title="Quét mã sản phẩm" open={scanOpen} onCancel={closeScan} afterOpenChange={open=>{if(open)scanInput.current?.focus()}} footer={<Button onClick={closeScan}>Đóng</Button>}>
-            <Typography.Paragraph type="secondary">Mở camera và đưa mã QR biến thể vào khung hình, hoặc nhập mã (Enter) để tự động thêm 1 sản phẩm vào giỏ. Nhập SKU cũng thêm tự động nếu chỉ khớp một biến thể; mã sản phẩm gốc sẽ hiện danh sách lựa chọn.</Typography.Paragraph>
+            <Typography.Paragraph type="secondary">Mở camera và đưa mã QR biến thể vào khung hình, hoặc nhập mã (Enter) để tự động thêm 1 sản phẩm vào giỏ. Nhập mã sản phẩm chi tiết cũng thêm tự động nếu chỉ khớp một biến thể; mã sản phẩm gốc sẽ hiện danh sách lựa chọn.</Typography.Paragraph>
             <Space.Compact style={{width:'100%'}}><Input ref={scanInput} disabled={scanning} value={scanCode} onChange={e=>setScanCode(e.target.value)} onPressEnter={()=>scan()} placeholder="Đưa mã vào quét hoặc nhập mã"/><Button type="primary" loading={scanning} onClick={()=>scan()}>Quét / Tìm</Button></Space.Compact>
             <Button disabled={scanning} style={{marginTop:12}} onClick={()=>{setCameraError('');setCameraOn(v=>!v)}}>{cameraOn?'Tắt camera':'Mở camera'}</Button>
             {cameraOn&&<video ref={videoRef} autoPlay muted playsInline style={{width:'100%',maxHeight:260,marginTop:12}}/>}
             {cameraError&&<Alert style={{marginTop:12}} type="warning" title={cameraError}/>}
-            {scanMatches!==null&&<Table style={{marginTop:12}} size="small" rowKey="id" pagination={false} dataSource={scanMatches} locale={{emptyText:'Không tìm thấy sản phẩm'}} columns={[{title:'Sản phẩm',render:(_,p)=><><b>{p.ten}</b><div>{p.ma} · {p.mau} / {p.size}</div></>},{title:'Tồn',dataIndex:'ton'},{title:'Giá',render:(_,p)=>money(p.gia)},{title:'',render:(_,p)=><Button type="primary" disabled={locked||scanning} onClick={async()=>{if(await add(p))closeScan()}}>Thêm</Button>}]}/>}
+            {scanMatches!==null&&<Table style={{marginTop:12}} size="small" rowKey="id" pagination={false} dataSource={scanMatches} locale={{emptyText:'Không tìm thấy sản phẩm'}} columns={[{title:'Sản phẩm',render:(_,p)=><><b>{p.ten}</b><div>Mã sản phẩm chi tiết: {p.ma || "—"} · {p.mau} / {p.size}</div></>},{title:'Tồn',dataIndex:'ton'},{title:'Giá',render:(_,p)=>money(p.gia)},{title:'',render:(_,p)=><Button type="primary" disabled={locked||scanning} onClick={async()=>{if(await add(p))closeScan()}}>Thêm</Button>}]}/>}
         </Modal>
         <Modal title="Cấu hình tài khoản nhận chuyển khoản" open={bankOpen} onCancel={()=>setBankOpen(false)} onOk={saveBank} okText="Lưu tài khoản" cancelText="Hủy">
             <Alert type="info" showIcon message="Cấu hình một lần trên trình duyệt này bằng tài khoản thật của cửa hàng."/>

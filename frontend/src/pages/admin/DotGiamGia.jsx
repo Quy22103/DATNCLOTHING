@@ -409,26 +409,41 @@ export default function DotGiamGia() {
                                 onChange: (keys) => setSelectedVariantIds(keys),
                             }}
                             columns={[
-                                { title: 'Mã chi tiết', dataIndex: 'maAoChiTiet', render: (t) => <b>{t}</b> },
+                                { title: 'Mã sản phẩm chi tiết', dataIndex: 'maAoChiTiet', render: (t) => <b>{t}</b> },
                                 { title: 'Tên sản phẩm', dataIndex: 'tenAo' },
                                 { title: 'Màu sắc', dataIndex: 'tenMau' },
                                 { title: 'Kích cỡ', dataIndex: 'tenKichThuoc' },
                                 { title: 'Chất liệu', dataIndex: 'tenChatLieu' },
                                 {
-                                    title: 'Giá bán hiện tại',
-                                    dataIndex: 'giaBan',
+                                    title: 'Giá bán',
+                                    dataIndex: 'giaBanHienTai',
+                                    key: 'giaBanHienTai',
                                     render: (v) => (
-                                        <span style={{ textDecoration: 'line-through', color: '#888' }}>
-                                            {formatVND(v)}
-                                        </span>
+                                        <span style={{ color: '#333' }}>
+      {formatVND(v)}
+    </span>
                                     ),
                                 },
                                 {
                                     title: `Giá sau giảm (${phanTramValue}%)`,
                                     key: 'giaSauGiam',
                                     render: (_, r) => {
-                                        const after = Math.round(Number(r.giaBan) * (1 - Number(phanTramValue) / 100))
-                                        return <b style={{ color: '#cf1322' }}>{formatVND(after)}</b>
+                                        const giaBan = Number(r.giaBanHienTai);
+                                        const phanTram = Number(phanTramValue);
+
+                                        if (!Number.isFinite(giaBan)) {
+                                            return <span>Chưa có giá</span>;
+                                        }
+
+                                        const giaSauGiam = Math.round(
+                                            giaBan * (1 - phanTram / 100)
+                                        );
+
+                                        return (
+                                            <b style={{ color: '#cf1322' }}>
+                                                {formatVND(giaSauGiam)}
+                                            </b>
+                                        );
                                     },
                                 },
                                 { title: 'Tồn kho', dataIndex: 'soLuong' },

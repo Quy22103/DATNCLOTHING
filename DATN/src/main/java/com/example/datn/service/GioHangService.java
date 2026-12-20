@@ -55,12 +55,12 @@ public class GioHangService {
         for (Integer id : qty.keySet()) {
             SanPhamChiTiet v = byId.get(id);
             if (v == null) {
-                out.add(new CartLineResponse(id, null, null, null, null, null, null, 0, false, null));
+                out.add(new CartLineResponse(id, null, null, null, null, null, null, null, 0, false, null));
                 continue;
             }
             boolean ok = Boolean.TRUE.equals(v.getTrangThai()) && Boolean.TRUE.equals(v.getSanPham().getTrangThai());
             out.add(new CartLineResponse(
-                    id, v.getSanPham().getId(), v.getSanPham().getTenAo(),
+                    id, v.getSanPham().getId(), v.getSanPham().getTenAo(), v.getMaAoChiTiet(),
                     new StoreProductResponse.Mau(v.getMauSac().getMaMau(), v.getMauSac().getTenMau(),
                             v.getMauSac().getMaHex() != null ? v.getMauSac().getMaHex() : "#cccccc"),
                     v.getKichThuoc().getTenKichThuoc(),

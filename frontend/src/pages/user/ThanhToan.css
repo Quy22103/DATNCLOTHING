@@ -1,0 +1,29 @@
+.order-review {
+    color: #1f2a44;
+    margin: 16px 0 20px;
+    overflow-wrap: anywhere;
+}
+.order-review .review-address {
+    padding: 12px 14px;
+    background: #f4f6fa;
+    border-radius: 8px;
+}
+.order-review ul {
+    list-style: none;
+    max-height: min(26vh, 210px);
+    overflow-y: auto;
+    padding: 0;
+    margin: 4px 0 12px;
+    border-bottom: 1px solid #e3e6ea;
+}
+.order-review li, .order-review .review-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+}
+.order-review li { padding: 12px 0 }
+.order-review li + li { border-top: 1px solid #edf0f4 }
+.order-review li > strong, .order-review .review-row > :last-child { white-space: nowrap }
+.order-review .review-detail { font-size: 13px; color: #576479 }
+.order-review .review-row { margin-top: 5px }
+.order-review .review-total { font-size: 16px; font-weight: 600; margin-bottom: 6px }

@@ -49,7 +49,6 @@ export default function DanhSachSanPham() {
     const chatLieu = toList(sp.get('chatLieu'))
     const giaTu = sp.get('giaTu')
     const giaDen = sp.get('giaDen')
-    const conHang = sp.get('conHang') === '1'
     const khuyenMai = sp.get('km') === '1'
     const sapXep = sp.get('sx') ?? 'moi'
 
@@ -88,7 +87,6 @@ export default function DanhSachSanPham() {
             chatLieu: p.get('chatLieu') || undefined,
             giaTu: p.get('giaTu') || undefined,
             giaDen: p.get('giaDen') || undefined,
-            conHang: p.get('conHang') === '1' || undefined,
             khuyenMai: p.get('km') === '1' || undefined,
             sapXep: p.get('sx') || undefined,
             trang: Number(p.get('trang')) || 1,
@@ -143,7 +141,6 @@ export default function DanhSachSanPham() {
             clear: () => update({ giaTu: '', giaDen: '' }),
         })
     }
-    if (conHang) chips.push({ key: 'ch', label: 'Còn hàng', clear: () => update({ conHang: false }) })
     if (khuyenMai) chips.push({ key: 'km', label: 'Đang giảm giá', clear: () => update({ km: false }) })
 
     return (
@@ -202,10 +199,10 @@ export default function DanhSachSanPham() {
                         <h3>Khoảng giá (₫)</h3>
                         <form onSubmit={applyPrice}>
                             <div className="prange">
-                                <input type="number" min="0" step="10000" placeholder={options ? String(options.giaMin) : 'Từ'}
+                                <input type="number" min="0" step="10000" placeholder={options?.giaMin ?? 'Từ'}
                                        value={price.tu} onChange={e => setPrice(p => ({ ...p, tu: e.target.value }))} />
                                 <span>–</span>
-                                <input type="number" min="0" step="10000" placeholder={options ? String(options.giaMax) : 'Đến'}
+                                <input type="number" min="0" step="10000" placeholder={options?.giaMax ?? 'Đến'}
                                        value={price.den} onChange={e => setPrice(p => ({ ...p, den: e.target.value }))} />
                             </div>
                             {priceErr && <p className="warn">{priceErr}</p>}
@@ -214,9 +211,6 @@ export default function DanhSachSanPham() {
                     </div>
 
                     <div className="fg">
-                        <label className="fchk">
-                            <input type="checkbox" checked={conHang} onChange={e => update({ conHang: e.target.checked })} /> Chỉ hiện còn hàng
-                        </label>
                         <label className="fchk">
                             <input type="checkbox" checked={khuyenMai} onChange={e => update({ km: e.target.checked })} /> Đang giảm giá
                         </label>

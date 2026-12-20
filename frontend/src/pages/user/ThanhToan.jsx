@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Modal } from 'antd'
 import api from '../../api/axios'
 import { useAuth } from '../../context/AuthContext'
 import { useCart } from '../../context/CartContext'
 import { imgUrl, vnd } from '../../data/products'
 import ProductImage from '../../components/user/ProductImage'
 import { layTinh, layXa, timTheoTen } from '../../data/diaChi'
+import './ThanhToan.css'
 
 const PHONE = /^(0|\+84)\d{9}$/
 const EMPTY = { tenNguoiNhan: '', sdtNguoiNhan: '', tinhThanhPho: '', quanHuyen: '', xaPhuong: '', duong: '', ghiChu: '' }
@@ -21,7 +23,7 @@ function useDebounced(value, ms) {
 
 export default function ThanhToan() {
     const { user } = useAuth()
-    const { items, canCheckout, clear, refresh, notices } = useCart()
+    const { items, canCheckout, loading, clear, refresh, notices } = useCart()
     const navigate = useNavigate()
 
     const [form, setForm] = useState(EMPTY)
@@ -31,6 +33,10 @@ export default function ThanhToan() {
     const [applied, setApplied] = useState('')
     const [codeMsg, setCodeMsg] = useState('')
     const [quote, setQuote] = useState(null)
+    const [quoteError, setQuoteError] = useState('')
+    const [retry, setRetry] = useState(0)
+    const [review, setReview] = useState(null)
+    const submitting = useRef(false)
     const [error, setError] = useState('')
     const [busy, setBusy] = useState(false)
     const [method, setMethod] = useState('COD')
@@ -45,8 +51,10 @@ export default function ThanhToan() {
     // Địa chỉ đổi thì tính lại phí ship (chờ 0,7 giây sau lần gõ cuối để không gọi liên tục)
     const liveAddr = JSON.stringify([form.tinhThanhPho, form.xaPhuong, form.duong.trim()])
     const addrKey = useDebounced(liveAddr, 700)
-    const key = JSON.stringify(payload) + '|' + applied + '|' + addrKey
+    // Giữ nguyên báo giá khi chỉ thay đổi họ tên, điện thoại hoặc ghi chú.
+    const key = JSON.stringify({ userId: user?.id, items: payload, maGiamGia: applied || null, addrKey, retry })
     const pending = calc || addrKey !== liveAddr
+    const ready = !pending && !loading && canCheckout && !notices.length && quote?.key === key
 
     // Danh sách tỉnh/thành từ API địa chỉ
     useEffect(() => {
@@ -71,11 +79,11 @@ export default function ThanhToan() {
     }
 
     // Áp địa chỉ đã lưu (lưu theo tên) vào hai ô chọn; địa chỉ theo địa giới cũ không khớp thì yêu cầu chọn lại
-    const apDungDiaChi = async a => {
+    const apDungDiaChi = useCallback(async a => {
         setDiaChiMsg('')
         try {
-            const ds = tinhList.length ? tinhList : await layTinh()
-            if (!tinhList.length) setTinhList(ds)
+            const ds = await layTinh()
+            setTinhList(ds)
             const t = timTheoTen(ds, a.tinhThanhPho)
             if (!t) {
                 lastTinh.current = ''
@@ -94,7 +102,7 @@ export default function ThanhToan() {
         } catch {
             setDiaChiMsg('Không tải được danh sách địa chỉ, vui lòng thử lại')
         }
-    }
+    }, [])
 
     // Điền sẵn họ tên, số điện thoại và địa chỉ mặc định
     useEffect(() => {
@@ -110,27 +118,30 @@ export default function ThanhToan() {
             })
             .catch(() => {})
         return () => { ignore = true }
-    }, [user?.id])
+    }, [user, apDungDiaChi])
 
     // Tính tiền ở server (giá, phí vận chuyển theo khoảng cách, mã giảm giá)
     useEffect(() => {
-        if (!user || payload.length === 0) return
+        const { userId, items, maGiamGia, addrKey } = JSON.parse(key)
+        if (userId == null || !items.length) return
         let ignore = false
         const [tinh, xa, duong] = JSON.parse(addrKey)
         setCalc(true)
+        setQuoteError('')
         api.post('/user/dat-hang/tinh-tien', {
-            items: payload, maGiamGia: applied || null,
+            items, maGiamGia,
             tinhThanhPho: tinh || null, xaPhuong: xa || null, duong: duong || null,
         })
-            .then(({ data }) => { if (!ignore) { setQuote(data); setError('') } })
+            .then(({ data }) => { if (!ignore) setQuote({ ...data, key }) })
             .catch(e => {
                 if (ignore) return
                 const msg = e.response?.data?.message ?? 'Không tính được đơn hàng'
-                if (applied) { setApplied(''); setCodeMsg(msg) } else setError(msg)
+                setQuote(null)
+                if (maGiamGia) { setApplied(''); setCodeMsg(msg) } else setQuoteError(msg)
             })
             .finally(() => { if (!ignore) setCalc(false) })
         return () => { ignore = true }
-    }, [key, user?.id])
+    }, [key])
 
     if (!user) return <Navigate to="/dang-nhap" replace state={{ from: '/thanh-toan' }} />
 
@@ -154,44 +165,68 @@ export default function ThanhToan() {
     const applyCode = () => { setCodeMsg(''); setApplied(codeInput.trim()) }
     const removeCode = () => { setCodeMsg(''); setCodeInput(''); setApplied('') }
 
-    const submit = async e => {
+    const openReview = e => {
         e.preventDefault()
+        if (!ready || review || submitting.current) return
         setError('')
         const phone = form.sdtNguoiNhan.replace(/\s+/g, '')
+        if (!form.tenNguoiNhan.trim()) return setError('Vui lòng nhập họ tên người nhận')
         if (!PHONE.test(phone)) return setError('Số điện thoại không hợp lệ')
-        if (!canCheckout) return setError('Giỏ hàng có sản phẩm hết hàng hoặc không còn bán, vui lòng kiểm tra lại')
+        if (!form.duong.trim()) return setError('Vui lòng nhập số nhà, tên đường')
 
+        // Chỉ gửi đúng thông tin và số tiền mà khách đã xem.
+        setReview({
+            quote, items,
+            body: {
+                ...form, tenNguoiNhan: form.tenNguoiNhan.trim(), sdtNguoiNhan: phone,
+                duong: form.duong.trim(), maGiamGia: applied || null,
+                phuongThuc: method, luuDiaChi: saveAddr, items: payload,
+                tongTienXacNhan: quote.tongTien,
+            },
+        })
+    }
+
+    const confirmOrder = async () => {
+        if (!review || submitting.current) return
+        if (!ready || review.quote !== quote) {
+            setReview(null)
+            setError('Giỏ hàng hoặc tổng tiền đã thay đổi. Vui lòng kiểm tra lại.')
+            return
+        }
+        submitting.current = true
         setBusy(true)
         try {
-            const { data } = await api.post('/user/dat-hang', {
-                ...form, sdtNguoiNhan: phone, maGiamGia: applied || null,
-                phuongThuc: method, luuDiaChi: saveAddr, items: payload,
-            })
-            clear()
-            if (method === 'VNPAY') {
+            const { data } = await api.post('/user/dat-hang', review.body)
+            if (review.body.phuongThuc === 'VNPAY') {
                 // Lấy đường dẫn thanh toán rồi chuyển sang trang của VNPay (đơn tự hủy nếu quá 5 phút)
                 try {
                     const { data: p } = await api.post(`/user/thanh-toan/${data.maHoaDon}/vnpay`)
+                    clear()
                     window.location.href = p.paymentUrl
                 } catch (err2) {
+                    clear()
                     setError(err2.response?.data?.message ?? 'Không mở được trang thanh toán VNPay')
                     navigate('/tai-khoan/don-hang/' + data.maHoaDon, { replace: true })
                 }
             } else {
+                clear()
                 navigate(`/dat-hang-thanh-cong/${data.maHoaDon}`, { replace: true, state: { tongTien: data.tongTien } })
             }
         } catch (err) {
             setError(err.response?.data?.message ?? 'Không đặt được hàng. Kiểm tra backend đã chạy chưa.')
             refresh()
+            setRetry(n => n + 1)
         } finally {
+            submitting.current = false
             setBusy(false)
+            setReview(null)
         }
     }
 
     return (
         <div className="wrap">
             <h1 className="page-title">Thanh toán</h1>
-            <form className="cart-grid" onSubmit={submit}>
+            <form className="cart-grid" onSubmit={openReview}>
                 <div>
                     <h2 className="sec">Thông tin giao hàng</h2>
                     {addresses.length > 0 && (
@@ -259,6 +294,7 @@ export default function ThanhToan() {
                             <div className="cthumb sm"><ProductImage src={imgUrl(d.anhUrl)} color={d.mau?.hex} alt="" /></div>
                             <div>
                                 <div>{d.tenSanPham ?? 'Sản phẩm không còn bán'}</div>
+                                <div className="muted" style={{ overflowWrap: 'anywhere' }}>Mã sản phẩm chi tiết: {d.maAoChiTiet || '—'}</div>
                                 {d.khaDung && <small className="muted">{d.mau.ten} / {d.size} × {soLuong}</small>}
                                 {d.khaDung && d.tonKho < soLuong && <div className="warn">{d.tonKho === 0 ? 'Đã hết hàng' : `Chỉ còn ${d.tonKho}`}</div>}
                             </div>
@@ -299,14 +335,74 @@ export default function ThanhToan() {
                         </>
                     )}
 
-                    {error && <p className="warn">{error}</p>}
+                    {quoteError && (
+                        <p role="alert" className="warn">
+                            {quoteError}{' '}
+                            <button type="button" className="link" onClick={() => setRetry(n => n + 1)}>Tính lại</button>
+                        </p>
+                    )}
+                    {error && <p role="alert" className="warn">{error}</p>}
                     {notices.length > 0 && <p className="warn">Số lượng trong giỏ vừa thay đổi theo tồn kho. Vui lòng đọc thông báo phía trên và bấm “Đã hiểu” trước khi đặt hàng.</p>}
-                    <button className="btn full" disabled={busy || !canCheckout || !quote || pending || notices.length > 0}>
+                    <button type="submit" className="btn full" disabled={busy || !ready}>
                         {busy ? 'Đang đặt hàng...' : method === 'VNPAY' ? 'Đặt hàng và thanh toán' : 'Đặt hàng'}
                     </button>
                     <p style={{ marginTop: 14 }}><Link to="/gio-hang" className="link">Quay lại giỏ hàng</Link></p>
                 </aside>
             </form>
+            <Modal
+                open={!!review}
+                title="Xác nhận đơn hàng"
+                centered
+                okText="Xác nhận đặt hàng"
+                cancelText="Quay lại"
+                confirmLoading={busy}
+                cancelButtonProps={{ disabled: busy }}
+                closable={!busy}
+                keyboard={!busy}
+                onCancel={() => !submitting.current && setReview(null)}
+                onOk={confirmOrder}
+                destroyOnHidden
+            >
+                {review && <OrderReview {...review} />}
+            </Modal>
+        </div>
+    )
+}
+
+function OrderReview({ body, items, quote }) {
+    const vnpay = body.phuongThuc === 'VNPAY'
+    return (
+        <div className="order-review">
+            <div className="review-address">
+                <strong>{body.tenNguoiNhan} · {body.sdtNguoiNhan}</strong>
+                <div>{[body.duong, body.xaPhuong, body.quanHuyen, body.tinhThanhPho].filter(Boolean).join(', ')}</div>
+            </div>
+            <ul>
+                {items.map(({ id, soLuong, d }) => (
+                    <li key={id}>
+                        <div>
+                            <strong>{d.tenSanPham}</strong> · {d.mau?.ten} / {d.size}
+                            <div className="review-detail">Mã sản phẩm chi tiết: {d.maAoChiTiet || '—'}</div>
+                        </div>
+                        <strong>× {soLuong}</strong>
+                    </li>
+                ))}
+            </ul>
+            <div className="review-row"><span>Tạm tính</span><span>{vnd(quote.tienTruocGiam)}</span></div>
+            <div className="review-row">
+                <span>Phí vận chuyển</span>
+                <span>{quote.phiGiaoHang > 0 ? vnd(quote.phiGiaoHang) : 'Miễn phí'}</span>
+            </div>
+            {quote.tienGiam > 0 && (
+                <div className="review-row"><span>Giảm giá {quote.maGiamGia}</span><span>− {vnd(quote.tienGiam)}</span></div>
+            )}
+            <div className="review-row review-total">
+                <span>Tổng thanh toán</span><span>{vnd(quote.tongTien)}</span>
+            </div>
+            <div className="review-detail">
+                {vnpay ? 'Sau khi xác nhận, bạn sẽ được chuyển đến VNPay để thanh toán trong 5 phút.'
+                    : 'Bạn sẽ thanh toán khi nhận hàng (COD).'}
+            </div>
         </div>
     )
 }

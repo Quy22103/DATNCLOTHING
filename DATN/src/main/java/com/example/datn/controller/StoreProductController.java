@@ -33,12 +33,11 @@ public class StoreProductController {
             @RequestParam(required = false) List<Integer> chatLieu,
             @RequestParam(required = false) BigDecimal giaTu,
             @RequestParam(required = false) BigDecimal giaDen,
-            @RequestParam(defaultValue = "false") boolean conHang,
             @RequestParam(defaultValue = "false") boolean khuyenMai,
             @RequestParam(defaultValue = "moi") String sapXep,
             @RequestParam(defaultValue = "1") int trang,
             @RequestParam(defaultValue = "12") int kichThuoc) {
-        return timKiem.tim(q, mau, kichCo, chatLieu, giaTu, giaDen, conHang, khuyenMai, sapXep, trang, kichThuoc);
+        return timKiem.tim(q, mau, kichCo, chatLieu, giaTu, giaDen, khuyenMai, sapXep, trang, kichThuoc);
     }
 
     @GetMapping("/bo-loc")

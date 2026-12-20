@@ -66,7 +66,13 @@ export default function DonHangCuaToi() {
                     <div className="cthumb sm"><ProductImage src={imgUrl(o.anhUrl)} color={o.hexDau} alt="" /></div>
                     <div>
                         <div><b>{o.maHoaDon}</b> <span className={`badge ${STATUS_COLOR[o.trangThai] ?? ''}`}>{o.trangThai}</span></div>
-                        <div className="muted">{o.tenSanPhamDau}{o.soDong > 1 ? ` và ${o.soDong - 1} sản phẩm khác` : ''} · {o.soSanPham} sản phẩm</div>
+                        {o.dong?.map((item, index) => (
+                            <div key={index} style={{ overflowWrap: 'anywhere' }}>
+                                <div>{item.tenSanPham} × {item.soLuong}</div>
+                                <small className="muted">Mã sản phẩm chi tiết: {item.maAoChiTiet || '—'}</small>
+                            </div>
+                        ))}
+                        <div className="muted">{o.soSanPham} sản phẩm</div>
                         <div className="muted">{dayjs(o.ngayTao).format('DD/MM/YYYY HH:mm')}</div>
                     </div>
                     <b>{vnd(o.tongTien)}</b>

@@ -13,5 +13,13 @@ public record DonHangTomTat(
         int soDong,             // số loại sản phẩm
         String tenSanPhamDau,
         String hexDau,
-        String anhUrl
-) {}
+        String anhUrl,
+        java.util.List<Dong> dong
+) {
+    public record Dong(String tenSanPham, String maAoChiTiet, int soLuong) {
+        public static Dong from(com.example.datn.entity.HoaDonChiTiet line) {
+            var v = line.getSanPhamChiTiet();
+            return new Dong(v.getSanPham().getTenAo(), v.getMaAoChiTiet(), line.getSoLuong());
+        }
+    }
+}

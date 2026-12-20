@@ -28,8 +28,11 @@ public class DonHangKhachController {
         return service.chiTiet(Integer.valueOf(jwt.getSubject()), ma);
     }
 
+    public record HuyDonRequest(String lyDo, String lyDoKhac) {}
+
     @PostMapping("/{ma}/huy")
-    public void huy(@AuthenticationPrincipal Jwt jwt, @PathVariable String ma) {
-        service.huy(Integer.valueOf(jwt.getSubject()), ma);
+    public void huy(@AuthenticationPrincipal Jwt jwt, @PathVariable String ma,
+                    @RequestBody HuyDonRequest request) {
+        service.huy(Integer.valueOf(jwt.getSubject()), ma, request.lyDo(), request.lyDoKhac());
     }
 }

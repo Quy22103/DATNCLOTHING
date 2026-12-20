@@ -6,6 +6,7 @@ public record CartLineResponse(
         Integer idBienThe,
         Integer idSanPham,
         String tenSanPham,
+        String maAoChiTiet,
         StoreProductResponse.Mau mau,
         String size,
         BigDecimal giaGoc,

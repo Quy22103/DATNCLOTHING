@@ -23,6 +23,7 @@ public interface KhachHangRepository extends JpaRepository<KhachHang, Integer> {
     }
 
     interface DonGanDay {
+        Integer getId();
         String getMaHoaDon();
         LocalDateTime getNgayTao();
         BigDecimal getTongTien();
@@ -44,7 +45,7 @@ public interface KhachHangRepository extends JpaRepository<KhachHang, Integer> {
     List<ThongKe> thongKe(@Param("done") String done);
 
     @Query(value = """
-            select top 5 ma_hoa_don as maHoaDon, ngay_tao as ngayTao,
+            select top 5 id as id, ma_hoa_don as maHoaDon, ngay_tao as ngayTao,
                    tong_tien as tongTien, trang_thai as trangThai
             from Hoa_don
             where id_khach_hang = :id

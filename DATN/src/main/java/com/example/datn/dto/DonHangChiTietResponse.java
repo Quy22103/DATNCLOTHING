@@ -20,11 +20,13 @@ public record DonHangChiTietResponse(
         BigDecimal tongTien,
         String maGiamGia,
         boolean coTheHuy,
+        List<String> lyDoHuy,
         List<Dong> dong
 ) {
     public record Dong(
             Integer idSanPham,
             String tenSanPham,
+            String maAoChiTiet,
             String maMau,
             String tenMau,
             String hex,

@@ -8,9 +8,9 @@ export default function ProductCard({ sp }) {
     const [mau, setMau] = useState(colors[0])
     const [hover, setHover] = useState(false)
 
+    if (!sp.bienThe.some(x => x.soLuong > 0)) return null
     const v = sp.bienThe.reduce((a, b) => (b.giaBan < a.giaBan ? b : a), sp.bienThe[0])
     const sale = v.giaGoc > v.giaBan ? Math.round((1 - v.giaBan / v.giaGoc) * 100) : 0
-    const soldOut = sp.bienThe.every(x => x.soLuong === 0)
 
     const imgs = imagesFor(sp, mau.ma)
     const src = hover && imgs[1] ? imgs[1] : imgs[0]   // rê chuột thì hiện ảnh thứ hai
@@ -21,7 +21,7 @@ export default function ProductCard({ sp }) {
             <Link to={to} className="img" aria-label={sp.ten}
                   onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
                 <ProductImage src={src} color={mau.hex} alt={sp.ten} />
-                {soldOut ? <span className="tag dark">Hết hàng</span> : sale > 0 && <span className="tag">-{sale}%</span>}
+                {sale > 0 && <span className="tag">-{sale}%</span>}
             </Link>
             <div className="sws">
                 {colors.map(c => (

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { App } from 'antd'
+import { App, Input, Modal, Radio } from 'antd'
 import dayjs from 'dayjs'
 import api from '../../api/axios'
 import { imgUrl, vnd } from '../../data/products'
@@ -9,9 +9,103 @@ import { STATUS_COLOR } from './DonHangCuaToi'
 
 const STEPS = ['Chờ xác nhận', 'Đã xác nhận', 'Đang giao hàng', 'Đã hoàn thành']
 
+const OTHER = 'Khác'
+const REASON_LIMIT = 180
+
+function HuyDonHang({ order, refresh }) {
+    const { message } = App.useApp()
+    const [open, setOpen] = useState(false)
+    const [choice, setChoice] = useState('')
+    const [custom, setCustom] = useState('')
+    const [saving, setSaving] = useState(false)
+    const isOther = choice === OTHER
+    const valid = !!choice && (!isOther || (custom.trim().length > 0 && custom.length <= REASON_LIMIT))
+
+    const close = () => {
+        setOpen(false)
+        setChoice('')
+        setCustom('')
+    }
+
+    const submit = async () => {
+        if (!valid || saving) return
+        setSaving(true)
+        try {
+            await api.post(`/user/don-hang/${order.maHoaDon}/huy`, {
+                lyDo: choice,
+                lyDoKhac: isOther ? custom.trim() : null,
+            })
+            close()
+            message.success('Đã hủy đơn hàng')
+        } catch (e) {
+            message.error(e.response?.data?.message ?? 'Không hủy được đơn hàng')
+        } finally {
+            setSaving(false)
+            refresh()
+        }
+    }
+
+    return (
+        <>
+            <button className="btn ghost" onClick={() => setOpen(true)}>Hủy đơn</button>
+            <Modal
+                open={open}
+                title={`Hủy đơn hàng ${order.maHoaDon}`}
+                okText="Xác nhận hủy đơn"
+                cancelText="Giữ đơn"
+                okButtonProps={{ danger: true, disabled: !valid }}
+                cancelButtonProps={{ disabled: saving }}
+                confirmLoading={saving}
+                closable={!saving}
+                keyboard={!saving}
+                onCancel={() => !saving && close()}
+                onOk={submit}
+                destroyOnHidden
+            >
+                <p>Thao tác này không thể hoàn tác. Mã giảm giá đã dùng sẽ được hoàn lại.
+                    {order.trangThaiThanhToan === 'Đã thanh toán' && ' Nếu đã thanh toán qua VNPay, vui lòng liên hệ cửa hàng để được hoàn tiền.'}
+                </p>
+                <div id="cancel-reason-label" style={{ fontWeight: 600, marginBottom: 10 }}>
+                    Chọn lý do hủy đơn <span style={{ color: '#cf1322' }}>*</span>
+                </div>
+                <Radio.Group
+                    aria-labelledby="cancel-reason-label"
+                    aria-required="true"
+                    value={choice}
+                    disabled={saving}
+                    onChange={e => setChoice(e.target.value)}
+                    style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+                >
+                    {[...(order.lyDoHuy ?? []), OTHER].map(reason => (
+                        <Radio key={reason} value={reason}>{reason}</Radio>
+                    ))}
+                </Radio.Group>
+                {isOther && (
+                    <Input.TextArea
+                        aria-label="Lý do khác"
+                        autoFocus
+                        required
+                        rows={3}
+                        showCount
+                        maxLength={REASON_LIMIT}
+                        disabled={saving}
+                        value={custom}
+                        onChange={e => setCustom(e.target.value)}
+                        placeholder="Nhập lý do hủy đơn của bạn"
+                        style={{ marginTop: 10 }}
+                    />
+                )}
+                <p style={{ marginTop: isOther ? 26 : 16, fontSize: 13, color: '#666' }}>
+                    Cửa hàng sẽ thấy lý do bạn chọn trong chi tiết đơn hàng.
+                </p>
+            </Modal>
+        </>
+    )
+}
+
 export default function ChiTietDonHang() {
     const { ma } = useParams()
-    const { message, modal } = App.useApp()
+    const { message } = App.useApp()
     const [d, setD] = useState(null)
     const [error, setError] = useState('')
     const [tick, setTick] = useState(0)
@@ -32,21 +126,6 @@ export default function ChiTietDonHang() {
             message.error(e.response?.data?.message ?? 'Không mở được cổng thanh toán VNPay')
         }
     }
-
-    const huy = () => modal.confirm({
-        title: 'Hủy đơn hàng này?',
-        content: 'Đơn hàng sẽ bị hủy, sản phẩm được trả về kho và mã giảm giá (nếu có) được hoàn lại. Thao tác này không thể hoàn tác.',
-        okText: 'Hủy đơn', cancelText: 'Giữ đơn', okButtonProps: { danger: true },
-        onOk: async () => {
-            try {
-                await api.post(`/user/don-hang/${ma}/huy`)
-                message.success('Đã hủy đơn hàng')
-            } catch (e) {
-                message.error(e.response?.data?.message ?? 'Không hủy được đơn hàng')
-            }
-            setTick(t => t + 1)
-        },
-    })
 
     if (error) {
         return (
@@ -74,12 +153,15 @@ export default function ChiTietDonHang() {
                             ? <button className="btn" onClick={thanhToanVnPay}>Thanh toán qua VNPay</button>
                             : <Link to={`/thanh-toan-qr/${d.maHoaDon}`} className="btn">Thanh toán bằng mã QR</Link>
                     )}
-                    {d.coTheHuy && <button className="btn ghost" onClick={huy}>Hủy đơn</button>}
+                    {d.coTheHuy && <HuyDonHang key={d.maHoaDon} order={d} refresh={() => setTick(t => t + 1)} />}
                 </div>
             </div>
 
             {d.trangThai === 'Đã hủy' ? (
-                <div className="cancelled">Đơn hàng đã bị hủy.</div>
+                <div className="cancelled">
+                    Đơn hàng đã bị hủy.
+                    {d.trangThaiThanhToan === 'Cần hoàn tiền' && ' Vui lòng liên hệ cửa hàng để được hoàn tiền.'}
+                </div>
             ) : (
                 <div className="steps">
                     {STEPS.map((s, i) => (
@@ -99,6 +181,7 @@ export default function ChiTietDonHang() {
                             </Link>
                             <div>
                                 <div>{x.tenSanPham}</div>
+                                <div className="muted" style={{ overflowWrap: 'anywhere' }}>Mã sản phẩm chi tiết: {x.maAoChiTiet || '—'}</div>
                                 <small className="muted">{x.tenMau} / {x.size}</small>
                                 <div className="muted" style={{ marginTop: 6 }}>{vnd(x.donGia)} × {x.soLuong}</div>
                             </div>
@@ -109,7 +192,7 @@ export default function ChiTietDonHang() {
                     <h2 className="sec">Thông tin giao hàng</h2>
                     <p><b>{d.tenNguoiNhan}</b> · {d.sdtNguoiNhan}</p>
                     <p>{d.diaChiGiaoHang}</p>
-                    {d.ghiChu && <p className="muted">Ghi chú: {d.ghiChu}</p>}
+                    {d.ghiChu && <p className="muted" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>Ghi chú: {d.ghiChu}</p>}
                 </div>
 
                 <aside className="summary">

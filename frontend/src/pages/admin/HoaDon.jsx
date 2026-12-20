@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import {
     Card, Table, Button, Input, Select, DatePicker, Space, Tag, Tabs,
-    Modal, Form, InputNumber, Descriptions, Steps, Divider, QRCode,
-    Row, Col, message, Popconfirm, Switch
+    Modal, Radio, Descriptions, Steps, Divider, QRCode,
+    Row, Col, message, Switch
 } from 'antd'
 import {
     SearchOutlined, ReloadOutlined, EyeOutlined, PrinterOutlined,
-    EditOutlined, RollbackOutlined, CheckOutlined, CloseCircleOutlined
+    RollbackOutlined, CheckOutlined, CloseCircleOutlined
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../../api/axios'
@@ -16,15 +16,29 @@ const { RangePicker } = DatePicker
 const formatVND = (val) =>
     val != null ? Number(val).toLocaleString('vi-VN') + ' ₫' : '0 ₫'
 
+const isVnPay = order => order?.phuongThucThanhToan === 'Thanh toán VNPay'
 const ORDER_STEPS = ['Chờ xác nhận', 'Đã xác nhận', 'Đang giao hàng', 'Đã hoàn thành']
 
-// Nhận diện đơn hoàn trả theo lịch sử xử lý giao thất bại và hoàn kho.
-// Trạng thái CSDL vẫn là "Đã hủy" để không cần thêm trạng thái/bảng mới.
-const isReturnOrder = (order) => {
-    const history = String(order?.ghiChu || '').toLocaleLowerCase('vi-VN')
-    return history.includes('giao hàng thất bại')
-        && (history.includes('hoàn tồn kho') || history.includes('hoàn kho'))
-}
+const isReturnOrder = order => order?.donHoanTra === true
+const FAILED_DELIVERY = 'Giao hàng thất bại'
+const REASON_LIMIT = 180
+const OTHER_REASON = 'Khác'
+const CANCEL_REASONS = [
+    'Khách hàng yêu cầu hủy đơn',
+    'Khách đặt trùng đơn',
+    'Khách đặt nhầm sản phẩm, màu sắc hoặc kích cỡ',
+    'Không liên lạc được với khách để xác nhận đơn',
+    'Không đủ hàng trong kho',
+    OTHER_REASON,
+]
+const DELIVERY_FAILURE_REASONS = [
+    'Không liên lạc được với người nhận',
+    'Người nhận không có mặt tại địa chỉ giao hàng',
+    'Người nhận từ chối nhận hàng',
+    'Địa chỉ giao hàng không chính xác',
+    'Hàng bị hư hỏng trong quá trình vận chuyển',
+    OTHER_REASON,
+]
 
 // Nhận diện hóa đơn POS bằng hình thức mua hàng hoặc tiền tố mã hóa đơn.
 const isPosOrder = (order) =>
@@ -53,9 +67,18 @@ export default function HoaDon() {
     const [selectedOrder, setSelectedOrder] = useState(null)
     const [itemFilter, setItemFilter] = useState({ keyword: '', mauSac: '', kichThuoc: '' })
 
-    const [editMode, setEditMode] = useState(false)
-    const [editForm] = Form.useForm()
-    const [editedQuantities, setEditedQuantities] = useState({})
+    const [reasonAction, setReasonAction] = useState(null)
+    const [selectedReason, setSelectedReason] = useState('')
+    const [customReason, setCustomReason] = useState('')
+    const isOther = selectedReason === OTHER_REASON
+    const reason = isOther ? customReason.trim() : selectedReason
+    const [submitting, setSubmitting] = useState(false)
+    const failedDelivery = reasonAction === FAILED_DELIVERY
+    const closeReason = () => {
+        setReasonAction(null)
+        setSelectedReason('')
+        setCustomReason('')
+    }
 
     const fetchOrders = async () => {
         setLoading(true)
@@ -108,19 +131,8 @@ export default function HoaDon() {
             const res = await api.get(`/admin/hoa-don/${id}`)
             const data = res.data
             setSelectedOrder(data)
-            setEditMode(false)
             setItemFilter({ keyword: '', mauSac: '', kichThuoc: '' })
 
-            const qtyMap = {}
-            data.chiTietList?.forEach((it) => { qtyMap[it.id] = it.soLuong })
-            setEditedQuantities(qtyMap)
-
-            editForm.setFieldsValue({
-                tenNguoiNhan: data.tenNguoiNhan,
-                sdtNguoiNhan: data.sdtNguoiNhan,
-                diaChiGiaoHang: data.diaChiGiaoHang,
-                phiGiaoHang: data.phiGiaoHang,
-            })
             setDetailModalOpen(true)
         } catch (err) {
             message.error(err.response?.data?.message || 'Lỗi tải chi tiết hóa đơn')
@@ -128,8 +140,9 @@ export default function HoaDon() {
     }
 
     const handleChangeStatus = async (trangThaiMoi, lyDoGhiChu = '') => {
-        if (!selectedOrder) return
-
+        if (!selectedOrder || submitting) return
+        if ((trangThaiMoi === 'Đã hủy' || trangThaiMoi === FAILED_DELIVERY) && !lyDoGhiChu.trim()) return
+        setSubmitting(true)
         try {
             const res = await api.put(
                 `/admin/hoa-don/${selectedOrder.id}/trang-thai`,
@@ -142,13 +155,9 @@ export default function HoaDon() {
             message.success(`Đã chuyển trạng thái sang: ${trangThaiMoi}`)
             setSelectedOrder(res.data)
 
-            if (trangThaiMoi === 'Đã hủy') {
-                const isReturn = lyDoGhiChu
-                    .toLowerCase()
-                    .includes('giao hàng thất bại')
-
-                const nextTab = isReturn ? 'HOAN_TRA' : 'Đã hủy'
-
+            if (res.data.trangThai === 'Đã hủy') {
+                const nextTab = isReturnOrder(res.data) ? 'HOAN_TRA' : 'Đã hủy'
+                closeReason()
                 setDetailModalOpen(false)
 
                 if (activeTab === nextTab) {
@@ -165,27 +174,8 @@ export default function HoaDon() {
                 err.response?.data?.message ||
                 'Không thể cập nhật trạng thái'
             )
-        }
-    }
-
-    const handleSaveOrderInfo = async () => {
-        try {
-            const values = await editForm.validateFields()
-            const items = Object.entries(editedQuantities).map(([idHoaDonChiTiet, soLuongMoi]) => ({
-                idHoaDonChiTiet: Number(idHoaDonChiTiet),
-                soLuongMoi: Number(soLuongMoi),
-            }))
-
-            const res = await api.put(`/admin/hoa-don/${selectedOrder.id}/thong-tin`, {
-                ...values,
-                items,
-            })
-            message.success('Đã cập nhật thông tin hóa đơn và tính lại tổng tiền!')
-            setSelectedOrder(res.data)
-            setEditMode(false)
-            fetchOrders()
-        } catch (err) {
-            if (err.response?.data?.message) message.error(err.response.data.message)
+        } finally {
+            setSubmitting(false)
         }
     }
 
@@ -212,6 +202,7 @@ export default function HoaDon() {
         const onlineMethod = String(order?.phuongThucThanhToanOnline || '').trim()
         const combinedMethod = `${method} ${onlineMethod}`.toLocaleLowerCase('vi-VN')
 
+        if (isVnPay(order)) return 'Thanh toán VNPay'
         if (paymentStatus === 'Chờ thanh toán') return 'Thanh toán QR'
         if (paymentStatus === 'Chưa thanh toán') return 'Thanh toán COD'
         if (paymentStatus === 'Đã hoàn tiền') return 'Đã hoàn tiền'
@@ -232,6 +223,7 @@ export default function HoaDon() {
         const label = getPaymentMethodLabel(order)
         const colorMap = {
             'Thanh toán QR': 'blue',
+            'Thanh toán VNPay': 'geekblue',
             'Thanh toán COD': 'orange',
             'Tiền mặt': 'green',
             'Chuyển khoản': 'cyan',
@@ -245,6 +237,7 @@ export default function HoaDon() {
             'Chưa thanh toán': 'warning',
             'Chờ thanh toán': 'processing',
             'Đã thanh toán': 'success',
+            'Cần hoàn tiền': 'red',
             'Đã hoàn tiền': 'purple',
         }
         return <Tag color={colorMap[status] || 'default'}>{status || '—'}</Tag>
@@ -252,7 +245,7 @@ export default function HoaDon() {
 
     const filteredOrderItems = (selectedOrder?.chiTietList || []).filter((item) => {
         const matchKey = !itemFilter.keyword ||
-            item.maAoChiTiet.toLowerCase().includes(itemFilter.keyword.toLowerCase()) ||
+            (item.maAoChiTiet || '').toLowerCase().includes(itemFilter.keyword.toLowerCase()) ||
             item.tenAo.toLowerCase().includes(itemFilter.keyword.toLowerCase())
         const matchColor = !itemFilter.mauSac || item.tenMau === itemFilter.mauSac
         const matchSize = !itemFilter.kichThuoc || item.tenKichThuoc === itemFilter.kichThuoc
@@ -261,6 +254,15 @@ export default function HoaDon() {
 
     const columns = [
         { title: 'Mã HĐ', dataIndex: 'maHoaDon', key: 'maHoaDon', render: (t) => <b>{t}</b> },
+        {
+            title: 'Sản phẩm / Mã sản phẩm chi tiết', dataIndex: 'chiTietList', width: 245,
+            render: items => items?.length ? items.map(item => (
+                <div key={item.id} style={{ overflowWrap: 'anywhere' }}>
+                    {item.tenAo} × {item.soLuong}<br />
+                    <b>{item.maAoChiTiet || '—'}</b>
+                </div>
+            )) : '—',
+        },
         { title: 'Khách hàng', dataIndex: 'tenKhachHang', key: 'tenKhachHang' },
         { title: 'Người nhận / SĐT', key: 'nguoiNhan', render: (_, r) => `${r.tenNguoiNhan} - ${r.sdtNguoiNhan}` },
         {
@@ -273,7 +275,12 @@ export default function HoaDon() {
         {
             title: 'Phương thức thanh toán',
             key: 'phuongThucThanhToan',
-            render: (_, record) => renderPaymentMethodTag(record),
+            render: (_, record) => (
+                <Space direction="vertical" size={4}>
+                    {renderPaymentMethodTag(record)}
+                    {isVnPay(record) && renderPaymentStatusTag(record.trangThaiThanhToan)}
+                </Space>
+            ),
         },
         {
             title: 'Trạng thái đơn',
@@ -380,6 +387,7 @@ export default function HoaDon() {
                     loading={loading}
                     columns={columns}
                     dataSource={orders}
+                    scroll={{ x: 1350 }}
                     pagination={{ pageSizeOptions: ['5', '10', '20', '30'], showSizeChanger: true, defaultPageSize: 10 }}
                 />
             </Card>
@@ -387,13 +395,13 @@ export default function HoaDon() {
             <Modal
                 title={selectedOrder ? `Chi tiết hóa đơn: ${selectedOrder.maHoaDon}` : 'Chi tiết hóa đơn'}
                 open={detailModalOpen}
-                onCancel={() => setDetailModalOpen(false)}
+                onCancel={() => !submitting && setDetailModalOpen(false)}
                 width={1000}
                 footer={[
                     <Button key="print" icon={<PrinterOutlined />} onClick={() => window.print()}>
                         In hóa đơn (QR)
                     </Button>,
-                    <Button key="close" onClick={() => setDetailModalOpen(false)}>
+                    <Button key="close" disabled={submitting} onClick={() => setDetailModalOpen(false)}>
                         Đóng
                     </Button>,
                 ]}
@@ -413,125 +421,89 @@ export default function HoaDon() {
                             </Tag>
                         )}
 
-                        <Card size="small" style={{ background: '#fafafa' }}>
-                            <Space wrap>
-                                {selectedOrder.trangThai === 'Chờ xác nhận' && !isPosHoldDraft(selectedOrder) && (
-                                    <>
+                        {['Chờ xác nhận', 'Đã xác nhận', 'Đang giao hàng'].includes(selectedOrder.trangThai) && (
+                            <Card size="small" style={{ background: '#fafafa' }}>
+                                <Space wrap>
+                                    {selectedOrder.trangThai === 'Chờ xác nhận' && !isPosHoldDraft(selectedOrder) && (
+                                        <>
+                                            <Button
+                                                type="primary"
+                                                icon={<CheckOutlined />}
+                                                disabled={submitting || (isVnPay(selectedOrder) && selectedOrder.trangThaiThanhToan !== 'Đã thanh toán')}
+                                                onClick={() => handleChangeStatus('Đã xác nhận', 'Xác nhận đơn hàng')}
+                                            >
+                                                Xác nhận đơn
+                                            </Button>
+                                            <Tag color={selectedOrder.daTruKho ? 'green' : 'gold'}>
+                                                {selectedOrder.daTruKho ? 'Đã trừ kho' : isVnPay(selectedOrder)
+                                                    ? 'Chờ VNPay thanh toán để trừ kho' : 'Trừ kho khi xác nhận'}
+                                            </Tag>
+                                            <Button danger icon={<CloseCircleOutlined />} disabled={submitting}
+                                                    onClick={() => setReasonAction('Đã hủy')}>
+                                                Hủy đơn hàng
+                                            </Button>
+                                        </>
+                                    )}
+                                    {isPosHoldDraft(selectedOrder) && (
+                                        <Tag color="processing">Hóa đơn đang giữ hàng. Hoàn tất hoặc hủy tại màn hình Bán hàng tại quầy.</Tag>
+                                    )}
+
+                                    {selectedOrder.trangThai === 'Đã xác nhận' && (
                                         <Button
                                             type="primary"
-                                            icon={<CheckOutlined />}
-                                            onClick={() => handleChangeStatus('Đã xác nhận', 'Xác nhận đơn hàng')}
+                                            disabled={submitting}
+                                            onClick={() => handleChangeStatus('Đang giao hàng', 'Bàn giao cho đơn vị vận chuyển')}
                                         >
-                                            Xác nhận đơn
+                                            Chuyển sang Đang giao hàng
                                         </Button>
-                                        <Button icon={<EditOutlined />} onClick={() => setEditMode(!editMode)}>
-                                            {editMode ? 'Hủy sửa' : 'Sửa địa chỉ / Số lượng SP'}
-                                        </Button>
-                                    </>
-                                )}
-                                {isPosHoldDraft(selectedOrder) && (
-                                    <Tag color="processing">Hóa đơn đang giữ hàng. Hoàn tất hoặc hủy tại màn hình Bán hàng tại quầy.</Tag>
-                                )}
+                                    )}
 
-                                {selectedOrder.trangThai === 'Đã xác nhận' && (
-                                    <Button
-                                        type="primary"
-                                        onClick={() => handleChangeStatus('Đang giao hàng', 'Bàn giao cho đơn vị vận chuyển')}
-                                    >
-                                        Chuyển sang Đang giao hàng
-                                    </Button>
-                                )}
+                                    {selectedOrder.trangThai === 'Đang giao hàng' && (
+                                        <>
+                                            <Button
+                                                type="primary"
+                                                style={{ background: '#52c41a' }}
+                                                disabled={submitting}
+                                                onClick={() => handleChangeStatus('Đã hoàn thành', 'Giao hàng thành công')}
+                                            >
+                                                Giao thành công (Hoàn thành)
+                                            </Button>
 
-                                {selectedOrder.trangThai === 'Đang giao hàng' && (
-                                    <>
-                                        <Button
-                                            type="primary"
-                                            style={{ background: '#52c41a' }}
-                                            onClick={() => handleChangeStatus('Đã hoàn thành', 'Giao hàng thành công')}
-                                        >
-                                            Giao thành công (Hoàn thành)
-                                        </Button>
-
-                                        <Popconfirm
-                                            title="Xác nhận giao hàng thất bại?"
-                                            description="Đơn hàng sẽ chuyển sang Đã hủy và hệ thống hoàn lại số lượng sản phẩm vào kho. Hệ thống không thực hiện hoàn tiền."
-                                            okText="Xác nhận thất bại"
-                                            cancelText="Quay lại"
-                                            onConfirm={() => handleChangeStatus('Đã hủy', 'Giao hàng thất bại - hoàn tồn kho')}
-                                        >
-                                            <Button danger icon={<RollbackOutlined />}>
+                                            <Button danger icon={<RollbackOutlined />} disabled={submitting}
+                                                    onClick={() => setReasonAction(FAILED_DELIVERY)}>
                                                 Giao thất bại
                                             </Button>
-                                        </Popconfirm>
+                                        </>
+                                    )}
 
-                                    </>
-                                )}
-
-                                {['Chờ xác nhận', 'Đã xác nhận'].includes(selectedOrder.trangThai) && (
-                                    <Popconfirm
-                                        title="Bạn có chắc chắn muốn hủy đơn hàng này?"
-                                        onConfirm={() => handleChangeStatus('Đã hủy', 'Admin hủy đơn')}
-                                    >
-                                        <Button danger icon={<CloseCircleOutlined />}>Hủy đơn hàng</Button>
-                                    </Popconfirm>
-                                )}
-                            </Space>
-                        </Card>
+                                </Space>
+                            </Card>
+                        )}
 
                         <Row gutter={16}>
                             <Col span={18}>
-                                {!editMode ? (
-                                    <Descriptions bordered size="small" column={2}>
-                                        <Descriptions.Item label="Khách hàng">{selectedOrder.tenKhachHang}</Descriptions.Item>
-                                        <Descriptions.Item label="Email">{selectedOrder.emailKhachHang || '—'}</Descriptions.Item>
-                                        <Descriptions.Item label="Người nhận">{selectedOrder.tenNguoiNhan}</Descriptions.Item>
-                                        <Descriptions.Item label="Số điện thoại">{selectedOrder.sdtNguoiNhan}</Descriptions.Item>
-                                        <Descriptions.Item label="Địa chỉ giao" span={2}>
-                                            {selectedOrder.hinhThucMuaHang === 'Tại quầy' ? 'Không giao hàng' : selectedOrder.diaChiGiaoHang}
-                                        </Descriptions.Item>
-                                        <Descriptions.Item label="Hình thức mua">
-                                            <Tag color="blue">{selectedOrder.hinhThucMuaHang}</Tag>
-                                        </Descriptions.Item>
-                                        <Descriptions.Item label="Phương thức TT">
-                                            {getPaymentMethodLabel(selectedOrder)}
-                                        </Descriptions.Item>
-                                        <Descriptions.Item label="Trạng thái TT">
-                                            {renderPaymentStatusTag(selectedOrder.trangThaiThanhToan)}
-                                        </Descriptions.Item>
-                                        <Descriptions.Item label="Mã giao dịch">{selectedOrder.maGiaoDich || '—'}</Descriptions.Item>
-                                        <Descriptions.Item label="Lịch sử / Ghi chú" span={2}>
-                                            {selectedOrder.ghiChu || '—'}
-                                        </Descriptions.Item>
-                                    </Descriptions>
-                                ) : (
-                                    <Card size="small" title="Chỉnh sửa thông tin giao hàng (Khi Chờ xác nhận)">
-                                        <Form form={editForm} layout="vertical">
-                                            <Row gutter={12}>
-                                                <Col span={8}>
-                                                    <Form.Item label="Tên người nhận" name="tenNguoiNhan" rules={[{ required: true }]}>
-                                                        <Input />
-                                                    </Form.Item>
-                                                </Col>
-                                                <Col span={8}>
-                                                    <Form.Item label="SĐT người nhận" name="sdtNguoiNhan" rules={[{ required: true }]}>
-                                                        <Input />
-                                                    </Form.Item>
-                                                </Col>
-                                                <Col span={8}>
-                                                    <Form.Item label="Phí vận chuyển (VNĐ)" name="phiGiaoHang" rules={[{ required: true }]}>
-                                                        <InputNumber style={{ width: '100%' }} min={0} step={5000} />
-                                                    </Form.Item>
-                                                </Col>
-                                            </Row>
-                                            <Form.Item label="Địa chỉ giao hàng" name="diaChiGiaoHang" rules={[{ required: true }]}>
-                                                <Input />
-                                            </Form.Item>
-                                            <Button type="primary" onClick={handleSaveOrderInfo}>
-                                                Lưu thay đổi (Tự động tính lại tổng tiền)
-                                            </Button>
-                                        </Form>
-                                    </Card>
-                                )}
+                                <Descriptions bordered size="small" column={2}>
+                                    <Descriptions.Item label="Khách hàng">{selectedOrder.tenKhachHang}</Descriptions.Item>
+                                    <Descriptions.Item label="Email">{selectedOrder.emailKhachHang || '—'}</Descriptions.Item>
+                                    <Descriptions.Item label="Người nhận">{selectedOrder.tenNguoiNhan}</Descriptions.Item>
+                                    <Descriptions.Item label="Số điện thoại">{selectedOrder.sdtNguoiNhan}</Descriptions.Item>
+                                    <Descriptions.Item label="Địa chỉ giao" span={2}>
+                                        {selectedOrder.hinhThucMuaHang === 'Tại quầy' ? 'Không giao hàng' : selectedOrder.diaChiGiaoHang}
+                                    </Descriptions.Item>
+                                    <Descriptions.Item label="Hình thức mua">
+                                        <Tag color="blue">{selectedOrder.hinhThucMuaHang}</Tag>
+                                    </Descriptions.Item>
+                                    <Descriptions.Item label="Phương thức TT">
+                                        {getPaymentMethodLabel(selectedOrder)}
+                                    </Descriptions.Item>
+                                    <Descriptions.Item label="Trạng thái TT">
+                                        {renderPaymentStatusTag(selectedOrder.trangThaiThanhToan)}
+                                    </Descriptions.Item>
+                                    <Descriptions.Item label="Mã giao dịch">{selectedOrder.maGiaoDich || '—'}</Descriptions.Item>
+                                    <Descriptions.Item label="Lịch sử / Ghi chú" span={2}>
+                                        <span style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{selectedOrder.ghiChu || '—'}</span>
+                                    </Descriptions.Item>
+                                </Descriptions>
                             </Col>
                             <Col span={6} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
                                 <QRCode value={selectedOrder.maHoaDon} size={130} />
@@ -546,7 +518,7 @@ export default function HoaDon() {
                         <Row gutter={12}>
                             <Col span={10}>
                                 <Input
-                                    placeholder="Lọc theo mã SKU hoặc tên sản phẩm..."
+                                    placeholder="Lọc theo mã sản phẩm chi tiết hoặc tên sản phẩm..."
                                     value={itemFilter.keyword}
                                     onChange={(e) => setItemFilter({ ...itemFilter, keyword: e.target.value })}
                                 />
@@ -583,28 +555,12 @@ export default function HoaDon() {
                             pagination={false}
                             dataSource={filteredOrderItems}
                             columns={[
-                                { title: 'Mã biến thể', dataIndex: 'maAoChiTiet' },
+                                { title: 'Mã sản phẩm chi tiết', dataIndex: 'maAoChiTiet', render: code => code || '—' },
                                 { title: 'Tên sản phẩm', dataIndex: 'tenAo' },
                                 { title: 'Màu sắc', dataIndex: 'tenMau' },
                                 { title: 'Size', dataIndex: 'tenKichThuoc' },
                                 { title: 'Chất liệu', dataIndex: 'tenChatLieu' },
-                                {
-                                    title: 'Số lượng',
-                                    dataIndex: 'soLuong',
-                                    render: (val, r) =>
-                                        editMode ? (
-                                            <InputNumber
-                                                min={1}
-                                                max={r.tonKhoHienTai}
-                                                value={editedQuantities[r.id] ?? val}
-                                                onChange={(newVal) =>
-                                                    setEditedQuantities({ ...editedQuantities, [r.id]: newVal || 1 })
-                                                }
-                                            />
-                                        ) : (
-                                            val
-                                        ),
-                                },
+                                { title: 'Số lượng', dataIndex: 'soLuong' },
                                 { title: 'Đơn giá', dataIndex: 'donGia', render: formatVND },
                                 { title: 'Thành tiền', dataIndex: 'thanhTien', render: (v) => <b>{formatVND(v)}</b> },
                             ]}
@@ -633,6 +589,63 @@ export default function HoaDon() {
                         </Row>
                     </Space>
                 )}
+            </Modal>
+
+            <Modal
+                open={reasonAction !== null}
+                title={failedDelivery ? 'Xác nhận giao hàng thất bại' : 'Hủy đơn hàng'}
+                okText={failedDelivery ? 'Xác nhận giao thất bại' : 'Xác nhận hủy đơn'}
+                cancelText="Quay lại"
+                okButtonProps={{ danger: true, disabled: !reason || reason.length > REASON_LIMIT }}
+                cancelButtonProps={{ disabled: submitting }}
+                confirmLoading={submitting}
+                closable={!submitting}
+                keyboard={!submitting}
+                onCancel={() => !submitting && closeReason()}
+                onOk={() => handleChangeStatus(reasonAction, reason)}
+                destroyOnHidden
+            >
+                <p>
+                    Đơn <b>{selectedOrder?.maHoaDon}</b> {failedDelivery
+                    ? 'sẽ chuyển sang Đơn hoàn trả và hàng được hoàn kho.'
+                    : selectedOrder?.daTruKho ? 'sẽ bị hủy và hàng được hoàn kho.' : 'sẽ bị hủy. Tồn kho không thay đổi.'}
+                    {isVnPay(selectedOrder) && selectedOrder?.trangThaiThanhToan === 'Đã thanh toán'
+                        && ' Nhân viên cần hoàn tiền qua VNPay.'}
+                </p>
+                <div id="reason-label" style={{ fontWeight: 600, marginBottom: 10 }}>
+                    {failedDelivery ? 'Lý do giao hàng thất bại' : 'Lý do hủy đơn'} <span style={{ color: '#cf1322' }}>*</span>
+                </div>
+                <Radio.Group
+                    aria-labelledby="reason-label"
+                    aria-required="true"
+                    disabled={submitting}
+                    value={selectedReason}
+                    onChange={e => setSelectedReason(e.target.value)}
+                    style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+                >
+                    {(failedDelivery ? DELIVERY_FAILURE_REASONS : CANCEL_REASONS).map(option => (
+                        <Radio key={option} value={option}>{option}</Radio>
+                    ))}
+                </Radio.Group>
+                {isOther && (
+                    <Input.TextArea
+                        id="order-reason"
+                        aria-label="Lý do khác"
+                        autoFocus
+                        required
+                        rows={3}
+                        showCount
+                        maxLength={REASON_LIMIT}
+                        disabled={submitting}
+                        value={customReason}
+                        onChange={e => setCustomReason(e.target.value)}
+                        placeholder={failedDelivery ? 'Nhập lý do giao hàng thất bại' : 'Nhập lý do hủy đơn'}
+                        style={{ marginTop: 10 }}
+                    />
+                )}
+                <p style={{ marginTop: isOther ? 26 : 16, fontSize: 13, color: '#666' }}>
+                    Khách hàng có thể xem lý do này trong chi tiết đơn hàng.
+                </p>
             </Modal>
         </Space>
     )

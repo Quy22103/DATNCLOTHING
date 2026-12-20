@@ -67,10 +67,18 @@ public class DonHangService {
 
         Tinh t = tinh(r.items(), r.maGiamGia(), r.duong(), r.xaPhuong(), r.quanHuyen(), r.tinhThanhPho());
 
-        // Trừ tồn kho theo thứ tự mã tăng dần (tránh khóa chéo giữa các đơn). Không đủ hàng thì cả đơn bị hủy.
-        for (Dong d : t.dong()) {
-            if (ctRepo.tryDeduct(d.v().getId(), d.soLuong()) == 0) {
-                throw new RuntimeException(ten(d.v()) + " vừa hết hàng, vui lòng kiểm tra lại giỏ hàng");
+        // Tính lại tại server trước khi dùng voucher hoặc tạo đơn. Hỗ trợ client cũ chưa gửi tổng tiền.
+        if (r.tongTienXacNhan() != null && t.tong().compareTo(r.tongTienXacNhan()) != 0) {
+            throw new IllegalArgumentException("Tổng tiền đã thay đổi. Vui lòng kiểm tra và xác nhận lại đơn hàng.");
+        }
+
+        // COD và VNPay chỉ kiểm tra tồn ở bước đặt, chưa giữ hàng.
+        // Giữ nguyên cách xử lý VietQR cũ nếu kênh này được bật lại.
+        if (qr) {
+            for (Dong d : t.dong()) {
+                if (ctRepo.tryDeduct(d.v().getId(), d.soLuong()) != 1) {
+                    throw new RuntimeException(ten(d.v()) + " vừa hết hàng, vui lòng kiểm tra lại giỏ hàng");
+                }
             }
         }
         if (t.giamGia() != null && ggRepo.tryUse(t.giamGia().getId()) == 0) {
@@ -78,7 +86,7 @@ public class DonHangService {
         }
 
         HoaDon hd = new HoaDon();
-        hd.setMaHoaDon(newCode());
+        hd.setMaHoaDon(newCode(qr));
         hd.setKhachHang(kh);
         hd.setGiamGia(t.giamGia());
         hd.setTenNguoiNhan(r.tenNguoiNhan().trim());
@@ -203,8 +211,11 @@ public class DonHangService {
         return x.equalsIgnoreCase(y);
     }
 
-    private String newCode() {
-        String day = LocalDate.now().format(DateTimeFormatter.ofPattern("yyMMdd"));
+    private String newCode(boolean vietQr) {
+        // COD/VNPay dùng năm 4 chữ số để phân biệt đơn cũ đã giữ hàng ngay lúc đặt.
+        // Giữ nguyên định dạng 12 chữ số của kênh VietQR để đối chiếu nội dung chuyển khoản.
+        String day = LocalDate.now().format(vietQr
+                ? DateTimeFormatter.ofPattern("yyMMdd") : DateTimeFormatter.BASIC_ISO_DATE);
         for (int i = 0; i < 5; i++) {
             String code = "HD" + day + String.format("%06d", RANDOM.nextInt(1_000_000));
             if (!hdRepo.existsByMaHoaDon(code)) return code;

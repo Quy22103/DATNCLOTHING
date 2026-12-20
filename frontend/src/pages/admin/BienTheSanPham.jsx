@@ -77,7 +77,7 @@ export default function BienTheSanPham() {
 
     const columns = [
         { title: 'STT', width: 65, align: 'center', render: (_, _r, i) => (page-1)*pageSize+i+1 },
-        { title: 'MÃ SKU', dataIndex: 'maAoChiTiet', width: 155, render: v => <b>{v || '—'}</b> },
+        { title: 'Mã sản phẩm chi tiết', dataIndex: 'maAoChiTiet', width: 205, render: v => <b>{v || '—'}</b> },
         { title: 'MÃ QR', width: 105, align: 'center', render: (_,r) => <VariantQrCell row={r} onClick={() => setQrRows([r])}/> },
         { title: 'TÊN SẢN PHẨM', dataIndex: 'tenAo', width: 210, ellipsis: true },
         { title: 'MÀU SẮC', dataIndex: 'tenMau', width: 130, render: (v,r) => <Space size={7}><span style={{ width: 13, height: 13, background:r.hex || '#ddd', border:'1px solid #ddd', borderRadius:'50%' }}/>{v || '—'}</Space> },
@@ -94,7 +94,7 @@ export default function BienTheSanPham() {
         <Card style={{borderRadius:10, marginTop:22, marginBottom:20}} styles={{body:{padding:'22px 24px'}}}>
             <div style={{fontWeight:650, marginBottom:18}}><FilterOutlined/> &nbsp;Bộ lọc tìm kiếm chi tiết</div>
             <Row gutter={[16,18]}>
-                <Col xs={24} sm={12} xl={6}>{field('Tìm kiếm', <Input allowClear prefix={<SearchOutlined/>} value={search} onChange={e=>change(setSearch)(e.target.value)} placeholder="Tìm theo mã SKU / tên SP..." />)}</Col>
+                <Col xs={24} sm={12} xl={6}>{field('Tìm kiếm', <Input allowClear prefix={<SearchOutlined/>} value={search} onChange={e=>change(setSearch)(e.target.value)} placeholder="Tìm theo mã sản phẩm chi tiết / tên SP..." />)}</Col>
                 <Col xs={24} sm={12} xl={6}>{field('Thương hiệu', <Select allowClear style={{width:'100%'}} value={brand} onChange={change(setBrand)} placeholder="Tất cả thương hiệu" options={options(rows,'thuongHieu')}/>)}</Col>
                 <Col xs={24} sm={12} xl={6}>{field('Chất liệu', <Select allowClear style={{width:'100%'}} value={material} onChange={change(setMaterial)} placeholder="Tất cả chất liệu" options={options(rows,'chatLieu')}/>)}</Col>
                 <Col xs={24} sm={12} xl={6}>{field('Màu sắc', <Select allowClear style={{width:'100%'}} value={color} onChange={change(setColor)} placeholder="Tất cả màu sắc" options={options(rows,'tenMau')}/>)}</Col>

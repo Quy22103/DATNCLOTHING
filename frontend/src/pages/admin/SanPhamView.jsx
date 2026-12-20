@@ -168,7 +168,7 @@ export default function SanPhamView() {
     const columns = [
         { title: 'STT', width: 60, align: 'center', render: (_, row, index) => (page - 1) * 10 + index + 1 },
         { title: 'MÃ SP', dataIndex: 'maAo', width: 100, render: () => <b>{product?.maAo || '—'}</b> },
-        { title: 'MÃ SKU', dataIndex: 'maAoChiTiet', width: 170, render: (v, row) => v || [product?.maAo, row.tenMau, row.tenKichThuoc].join('_') },
+        { title: 'Mã sản phẩm chi tiết', dataIndex: 'maAoChiTiet', width: 205, render: (v, row) => v || [product?.maAo, row.tenMau, row.tenKichThuoc].join('_') },
         { title: 'MÃ QR', width: 105, align: 'center', render: (_,v) => <VariantQrCell row={v} onClick={()=>setQrRows([qrRow(v)])}/> },
         { title: 'ẢNH', width: 90, align: 'center', render: (_, item) => {
                 const images = imagesOf(item)
@@ -197,7 +197,7 @@ export default function SanPhamView() {
             </div>
             <Card style={{ borderRadius: 10, marginBottom: 22 }} styles={{ body: { padding: '24px 20px' } }}>
                 <Row gutter={[16, 18]} align="middle">
-                    <Col xs={24} md={11} xl={7}><Input prefix={<SearchOutlined />} value={query} onChange={e => { setQuery(e.target.value); setPage(1) }} placeholder="Mã SKU / Tên sản phẩm..." allowClear size="large" /></Col>
+                    <Col xs={24} md={11} xl={7}><Input prefix={<SearchOutlined />} value={query} onChange={e => { setQuery(e.target.value); setPage(1) }} placeholder="Mã sản phẩm chi tiết / Tên sản phẩm..." allowClear size="large" /></Col>
                     <Col xs={24} md={13} xl={7}>
                         <div style={{ color: '#667085', fontSize: 12, marginBottom: 2 }}>Giá từ {money(range[0])} đến {money(range[1])}</div>
                         <Slider range min={low} max={high} step={Math.max(1, Math.floor((high - low) / 100))} value={range} onChange={v => { setPrice(v); setPage(1) }} tooltip={{ formatter: money }} styles={{ track: { background: NAVY }, handle: { borderColor: NAVY } }} />
@@ -239,7 +239,7 @@ export default function SanPhamView() {
                 </Row>
                 <div style={{ borderTop: '1px solid #eef0f3', margin: '20px 0 14px', paddingTop: 14, fontWeight: 600 }}>Thông tin biến thể (Chỉ xem)</div>
                 <Row gutter={[14, 12]}>
-                    <Col xs={24} sm={12}><div style={{ marginBottom: 5 }}>Mã SKU</div><Input value={viewVariant.maAoChiTiet || '—'} readOnly /></Col>
+                    <Col xs={24} sm={12}><div style={{ marginBottom: 5 }}>Mã sản phẩm chi tiết</div><Input value={viewVariant.maAoChiTiet || '—'} readOnly /></Col>
                     <Col xs={24} sm={12}><div style={{ marginBottom: 5 }}>Mã QR</div><VariantQrCell row={viewVariant} onClick={()=>setQrRows([qrRow(viewVariant)])}/></Col>
                     <Col xs={24} sm={12}><div style={{ marginBottom: 5 }}>Trạng thái</div><Input value={viewVariant.trangThai ? 'Kinh doanh' : 'Ngừng bán'} readOnly /></Col>
                     <Col xs={24} sm={12}><div style={{ marginBottom: 5 }}>Màu sắc</div><Input value={viewVariant.tenMau || '—'} readOnly /></Col>

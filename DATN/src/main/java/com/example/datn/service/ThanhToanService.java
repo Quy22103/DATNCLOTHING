@@ -76,6 +76,9 @@ public class ThanhToanService {
         if (!cfg.isDemo()) throw new RuntimeException("Tính năng giả lập thanh toán đang tắt");
         HoaDon h = hdRepo.findByMaHoaDonAndKhachHang_Id(ma, idKh)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy đơn hàng"));
+        if (!QR.equals(h.getPhuongThucThanhToan())) {
+            throw new IllegalArgumentException("Chỉ được giả lập thanh toán VietQR");
+        }
         if (DA_HUY.equals(h.getTrangThai())) throw new RuntimeException("Đơn hàng đã bị hủy");
         if (hdRepo.capNhatThanhToan(h.getId(), CHO_THANH_TOAN, DA_THANH_TOAN,
                 "DEMO" + System.currentTimeMillis(), "Giả lập") == 0) {
@@ -148,7 +151,7 @@ public class ThanhToanService {
             }
         }
 
-        // Đơn VNPay: hoàn kho/mã giảm giá rồi XÓA HẲN, không lưu trong danh sách hóa đơn
+        // VNPay hết hạn: chỉ đơn cũ đã trừ kho mới cần hoàn hàng khi xóa.
         for (Integer id : hdRepo.findQuaHan(VNPAY, CHO_THANH_TOAN, CHO_XAC_NHAN, han)) {
             try {
                 if (donHangKhach.xoaQuaHanVnPay(id, han)) log.info("Đã xóa đơn VNPay quá hạn thanh toán, id={}", id);

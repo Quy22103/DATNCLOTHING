@@ -12,5 +12,6 @@ public record KhachHangChiTietResponse(
 ) {
     public record DiaChiInfo(Integer id, String diaChiDayDu, Boolean macDinh) {}
 
-    public record DonInfo(String maHoaDon, LocalDateTime ngayTao, BigDecimal tongTien, String trangThai) {}
+    public record DonInfo(String maHoaDon, LocalDateTime ngayTao, BigDecimal tongTien, String trangThai,
+                          List<DonHangTomTat.Dong> dong) {}
 }

@@ -342,6 +342,12 @@ export default function KhachHang() {
                                locale={{ emptyText: 'Chưa có đơn hàng' }}
                                columns={[
                                    { title: 'Mã đơn', dataIndex: 'maHoaDon' },
+                                   { title: 'Sản phẩm / Mã sản phẩm chi tiết', dataIndex: 'dong',
+                                       render: items => items?.map((item, index) => (
+                                           <div key={index} style={{ overflowWrap: 'anywhere' }}>
+                                               {item.tenSanPham} × {item.soLuong} <b>{item.maAoChiTiet || '—'}</b>
+                                           </div>
+                                       )) },
                                    { title: 'Ngày', dataIndex: 'ngayTao', render: v => fmt(v) },
                                    { title: 'Tổng tiền', dataIndex: 'tongTien', align: 'right', render: v => <b>{vnd(v)}</b> },
                                    { title: 'Trạng thái', dataIndex: 'trangThai', render: v => <Tag color={ORDER_COLOR[v]}>{v}</Tag> },

@@ -3,6 +3,7 @@ package com.example.datn.dto;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 public record DatHangRequest(
@@ -19,5 +20,6 @@ public record DatHangRequest(
         @NotBlank(message = "Chọn phương thức thanh toán")
         @Pattern(regexp = "COD|VNPAY", message = "Phương thức thanh toán chưa được hỗ trợ") String phuongThuc,
         Boolean luuDiaChi,
-        @NotEmpty(message = "Giỏ hàng trống") @Size(max = 50, message = "Giỏ hàng quá lớn") @Valid List<CartItemRequest> items
+        @NotEmpty(message = "Giỏ hàng trống") @Size(max = 50, message = "Giỏ hàng quá lớn") @Valid List<CartItemRequest> items,
+        @PositiveOrZero BigDecimal tongTienXacNhan
 ) {}

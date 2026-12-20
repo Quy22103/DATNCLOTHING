@@ -144,7 +144,6 @@ export default function UserLayout() {
                     <div>
                         <h4>Hỗ trợ</h4>
                         <p>Giao hàng toàn quốc trong 2 đến 4 ngày</p>
-                        <p>Đổi trả trong 7 ngày</p>
                         <p>support@polohouse.vn</p>
                     </div>
                 </div>

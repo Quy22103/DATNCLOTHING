@@ -31,5 +31,7 @@ public record HoaDonResponse(Integer id,
                              String ghiChu,
                              String trangThai,
                              LocalDateTime ngayTao,
+                             boolean daTruKho,
+                             boolean donHoanTra,
                              List<HoaDonChiTietResponse> chiTietList) {
 }
